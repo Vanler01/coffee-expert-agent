@@ -1,0 +1,2685 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>Coffee Expert Agent</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#2a1d15">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Coffee Agent">
+
+<style>
+  :root{
+    --bg:#f6f3ef; --panel:#fffdfb; --soft:#ffffff; --line:#e6ddd3; --text:#2c2018; --muted:#8a7866;
+    --brand:#7b4b2a; --brand-soft:#f0e4d8; --user:#7b4b2a; --err:#a33; --ok:#2f7a4f; --warn:#a8741f;
+    --wheelbg:#d7d9d2;   /* พื้นหลังเทาอ่อนแบบโปสเตอร์ SCAA */
+    --bg0:#f6f3ef; --gl:1;   /* --gl = ความทึบของ Liquid Glass (1 = ทึบ) ตั้งจากแถบเลื่อนในตั้งค่า */
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#17120e; --panel:#211a15; --soft:#2c241e; --line:#3d3027; --text:#efe6dc; --muted:#a79383;
+      --brand:#d9a273; --brand-soft:#2e231b; --user:#8a5a35; --err:#e08a8a; --ok:#7fc79f; --warn:#d8ab5c;
+      --wheelbg:#2a2d29; --bg0:#17120e;
+    }
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--text); height:100vh; height:var(--app-h, 100dvh); display:flex; flex-direction:column;
+    overflow:hidden; overscroll-behavior:none;   /* ล็อกหน้าจอ: เลื่อนได้เฉพาะแชท (main) · iPhone ไม่ลากทั้งหน้า */
+    font-family:"Sukhumvit Set","Noto Sans Thai","Hiragino Sans","Microsoft YaHei",-apple-system,
+                BlinkMacSystemFont,"Segoe UI",sans-serif;
+  }
+  /* แถบบนไม่มีพื้นหลังและเส้นขอบ — เหลือแค่ปุ่มลอยชิดขวาบน */
+  .topbar{display:flex; justify-content:flex-end; align-items:center; gap:6px; padding:10px 14px 0; flex:none}
+  button,select{
+    font:inherit; cursor:pointer; border:1px solid var(--line); background:var(--soft);
+    color:var(--text); border-radius:8px; padding:6px 11px; font-size:13px;
+  }
+  button:hover,select:hover{border-color:var(--brand)}
+  button:disabled{opacity:.5; cursor:not-allowed}
+  .primary{background:var(--brand); border-color:var(--brand); color:#fff}
+  .primary:hover{filter:brightness(1.08)}
+
+  .quota{                                 /* ไม่มีกรอบ: จุดสีบอกสถานะ + จำนวนที่เหลือ */
+    display:inline-flex; align-items:center; gap:6px; font-size:12.5px; padding:6px 6px;
+    color:var(--muted); cursor:help; white-space:nowrap;
+  }
+  .quota .dotq{width:7px; height:7px; border-radius:50%; background:var(--ok); flex:none}
+  .quota.warn .dotq{background:var(--warn)}
+  .quota.out  .dotq{background:var(--err)}
+  .quota.warn{color:var(--warn)}
+  .quota.out {color:var(--err)}
+
+  /* ---------- โครงหลัก: แชทเต็มจอ · วงล้อ/ระดับคั่วเป็นปุ่มไอคอนบน header เปิดเป็นป๊อปอัป ---------- */
+  .chatview{flex:1; min-height:0; display:flex; flex-direction:column; position:relative}
+  /* 🛠️ เครื่องชง 3D ลอยหน้าแชท (ทุกเครื่องใช้เวทีเดียว · v11): คอม = ฝั่งขวา · มือถือ = ครึ่งบน · พื้นโปร่ง เห็นแชทข้างหลัง */
+  #brewStage{position:absolute; top:0; right:12px; bottom:0; width:min(460px, 46%); z-index:4}
+  #brewStage[hidden]{display:none}
+  /* คอม 2 โหมด (จำค่าล่าสุดใน localStorage mk_mode): full = ทับแชทเต็มหน้าต่าง · side = โซนขวา แชทหดไม่โดนบัง */
+  @media (min-width:761px){
+    #brewStage.full{left:0; right:0; width:auto; z-index:6;
+      background:color-mix(in srgb, var(--bg0) 92%, transparent); -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px)}
+    .chatview.mk-side{padding-right:var(--mk-w)}
+    #brewStage.side{right:0; width:var(--mk-w); bottom:0 !important; z-index:6;
+      background:color-mix(in srgb, var(--panel) 55%, transparent); border-left:1px solid var(--line)}
+  }
+  /* ใช้ --bg0 (ทึบ) ไม่ใช่ --bg: โหมดกระจก --bg โปร่งอยู่แล้ว ผสมซ้อนแล้วแชทข้างหลังทะลุอ่านชนกัน (T24) */
+  /* มือถือ: ครึ่งบนเป็นแผ่นเบลอบาง ๆ ให้โมเดล/ข้อความอ่านออก (แชทข้างหลังยังเห็นจาง ๆ) · อยู่เหนือปุ่มไอคอนซ้าย */
+  @media (max-width:760px){ #brewStage{left:0; right:0; width:auto; bottom:auto !important; height:70%; z-index:6;
+    background:color-mix(in srgb, var(--bg0) 93%, transparent); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
+    border-radius:0 0 18px 18px; box-shadow:0 8px 24px rgba(0,0,0,.18)} }
+  .tools{display:flex; gap:6px}
+  .iconbtn{display:inline-flex; align-items:center; gap:6px; padding:7px 11px; border-color:transparent; border-radius:10px}
+  .iconbtn .ico{font-size:17px; line-height:1}
+  .iconbtn:hover{border-color:var(--brand)}
+  .sidetools{position:fixed; left:14px; top:50%; transform:translateY(-50%); z-index:5;
+             display:flex; flex-direction:column; gap:8px}
+  .sidetools .iconbtn{width:44px; height:44px; justify-content:center; padding:0}
+  .sidetools .iconbtn .ico{font-size:20px}
+
+  html{height:100%; overflow:hidden; overscroll-behavior:none}
+  main{flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:20px 16px}
+  .topbar, footer{flex:none}
+  .wrap{max-width:820px; margin:0 auto; display:flex; flex-direction:column; gap:16px}
+
+  .msg{display:flex; gap:10px; align-items:flex-start}
+  .msg.me{flex-direction:row-reverse}
+  .avatar{
+    width:30px; height:30px; border-radius:50%; flex:none; display:grid; place-items:center;
+    background:var(--brand-soft); font-size:15px;
+  }
+  .msg.me .avatar{background:var(--user); color:#fff; font-size:12px}
+  .bubble{
+    background:var(--panel); border:1px solid var(--line); border-radius:12px;
+    padding:11px 14px; max-width:min(78%,640px); line-height:1.65; overflow-wrap:anywhere;
+  }
+  .msg.me .bubble{background:var(--user); border-color:var(--user); color:#fff}
+  .bubble p{margin:0 0 8px}  .bubble p:last-child{margin-bottom:0}
+  .bubble ul{margin:6px 0; padding-left:20px}  .bubble li{margin:3px 0}
+  .bubble code{background:var(--brand-soft); padding:1px 5px; border-radius:4px; font-size:.92em}
+  .msg.me .bubble code{background:rgba(255,255,255,.2)}
+  .bubble.error{border-color:var(--err); color:var(--err)}
+  .notice{
+    font-size:12px; color:var(--muted); background:var(--brand-soft);
+    border-radius:6px; padding:5px 9px; margin-bottom:9px;
+  }
+  details.trace{margin-top:9px; font-size:12px; color:var(--muted)}
+  details.trace summary{cursor:pointer; user-select:none}
+  details.trace ol{margin:7px 0 0; padding-left:18px}
+  details.trace li{margin:3px 0}
+  details.trace b{color:var(--text)}
+
+  /* ---------- การ์ดคำตอบ (แนว KitchenFlow: ป้ายบอกว่าคำตอบมาจากไหน · ที่มา · ถามต่อ) ---------- */
+  .badge{
+    display:inline-block; font-size:11.5px; color:var(--muted); background:var(--brand-soft);
+    border-radius:999px; padding:3px 10px; margin-bottom:8px;
+  }
+  .badge.fast{color:var(--ok)}
+  .cardtitle{font-weight:700; margin:0 0 4px}
+  .pics{display:flex; flex-wrap:wrap; gap:10px; margin-top:10px}
+  .pic{margin:0; flex:1 1 200px; max-width:320px}
+  .pic img{display:block; width:100%; height:auto; max-height:240px; object-fit:cover; border-radius:10px; background:var(--panel)}
+  .pic figcaption{font-size:11px; color:var(--muted); margin-top:4px; line-height:1.4}
+  .pic figcaption a{color:inherit}
+  .plink{font-size:11.5px; padding:3px 9px; border-radius:999px; color:var(--brand); background:var(--panel); text-decoration:none}
+  .srcs{margin-top:10px; font-size:12px; color:var(--muted); display:flex; flex-wrap:wrap; gap:6px; align-items:center}
+  .srcs button{font-size:11.5px; padding:3px 9px; border-radius:999px; color:var(--brand); background:var(--panel)}
+  .acts{margin-top:10px; display:flex; flex-wrap:wrap; gap:6px; align-items:center}
+  .acts .lbl{font-size:12px; color:var(--muted)}
+  .acts button{font-size:12.5px; padding:5px 11px; border-radius:999px}
+  .acts button.ai{border-color:var(--brand); color:var(--brand)}
+  .srctext{white-space:pre-wrap; color:var(--text) !important; max-height:50vh; overflow:auto}
+
+  /* ---------- ตอบ 2 จังหวะ: คำตอบสั้นบนสุด · ช่องข้อมูล · ป้ายเวลา ---------- */
+  .verdict{margin:0 0 10px}
+  .vline{font-size:17px; font-weight:700; line-height:1.45}
+  .vdata{font-size:12px; color:var(--muted); margin:2px 0 6px; line-height:1.5}
+  .verdict .badge{margin-bottom:0}
+  details.why{margin:6px 0 0; font-size:12px; color:var(--muted)}
+  details.why summary{cursor:pointer; user-select:none}
+  details.why ul{margin:4px 0 0; padding-left:18px}
+  .notice.warn{color:var(--warn)}
+  .tm{font-size:10.5px; color:var(--muted); opacity:.8; white-space:nowrap}
+  /* 👍/👎 ใต้คำตอบ: เล็ก จาง ไม่มีกรอบ */
+  .fbrow{margin-top:8px; display:flex; align-items:center; gap:6px; min-height:22px}
+  .fb{display:flex; align-items:center; gap:4px; flex:1; min-width:0; font-size:11.5px; color:var(--muted)}
+  .fb button{border:none; background:none; padding:2px 5px; font-size:13px; opacity:.5; border-radius:6px}
+  .fb button:hover{opacity:1; background:var(--brand-soft)}
+  .fb button.txt{font-size:11.5px; opacity:.85; color:var(--brand)}
+  .fb input{flex:1; min-width:0; font:inherit; font-size:12px; padding:4px 8px; border:1px solid var(--line);
+            border-radius:7px; background:var(--bg); color:var(--text)}
+  .fb input:focus{outline:none; border-color:var(--brand)}
+  .fbrow .tm{margin-left:auto}
+  .histdiv{text-align:center; font-size:11.5px; color:var(--muted)}
+
+  .thinking{display:flex; gap:5px; align-items:center; color:var(--muted); font-size:14px}
+  .dot{width:6px; height:6px; border-radius:50%; background:var(--muted); animation:blink 1.4s infinite}
+  .dot:nth-child(2){animation-delay:.2s}  .dot:nth-child(3){animation-delay:.4s}
+  @keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
+
+  .welcome{text-align:center; padding:26px 0 8px}
+  .welcome h1{font-size:22px; margin:12px 0 6px}
+  .welcome p{color:var(--muted); margin:0 0 18px; font-size:14px}
+  .chips{display:flex; flex-wrap:wrap; gap:8px; justify-content:center}
+  .chip{
+    background:var(--soft); border:1px solid var(--line); border-radius:999px;
+    padding:8px 14px; font-size:13px; cursor:pointer; text-align:left;
+  }
+  .chip:hover{border-color:var(--brand); color:var(--brand)}
+  .morechips{margin-top:12px; font-size:12.5px; color:var(--muted); background:none; border:none;
+             text-decoration:underline; cursor:pointer}
+
+  footer{padding:6px 16px 12px; flex:none}            /* ไม่มีแถบหนา — เหลือช่องแชทกับข้อความเล็กข้างใต้ */
+  .composer{max-width:820px; margin:0 auto; display:flex; gap:9px; align-items:flex-end}
+  textarea{
+    flex:1; font:inherit; color:var(--text); background:var(--soft); resize:none;
+    border:1px solid var(--line); border-radius:10px; padding:10px 13px; min-height:44px; max-height:160px; line-height:22px;
+  }
+  textarea:focus{outline:none; border-color:var(--brand)}
+  .hint{max-width:820px; margin:7px auto 0; font-size:11.5px; color:var(--muted); text-align:center}
+
+  /* ---------- ป๊อปอัปวงล้อกลิ่นรส / ระดับการคั่ว ---------- */
+  /* pop-up ใหญ่ (ลูกโลก + วงล้อกลิ่นรส): เว้นขอบให้คลิกนอก pop-up เพื่อปิดได้ */
+  dialog.wide.huge, dialog.globe.huge{width:calc(100vw - 96px); max-width:1500px; height:calc(100vh - 96px); max-height:none}
+  #wheelDialog.huge{height:auto; max-height:calc(100vh - 96px)}   /* สูงเท่าเนื้อหา ไม่มีที่ว่างยื่นลงล่าง */
+  dialog.globe{padding:0; overflow:hidden; border:0; background:transparent}
+  dialog.huge .flavorlayout{grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr)}
+  dialog.huge .wheel-svg{height:calc(100vh - 260px); max-height:none; width:auto; max-width:100%; margin:0 auto}   /* วงล้อใช้ความสูงจอเต็มที่ */
+  dialog.huge .fdetail{font-size:15px}
+  /* มือถือ/แท็บเล็ต: pop-up เต็มจอ ปิดด้วยปัดกลับ/ปุ่มย้อนกลับ */
+  html.touch dialog.wide, html.touch dialog.globe, html.touch #srcDialog{width:100vw; max-width:none; height:100dvh; max-height:none; margin:0; border-radius:0; border:0}
+  html.touch dialog.huge .wheel-svg{max-height:none; width:100%; height:auto}   /* จอสัมผัส: วงล้อกว้างเต็ม สูงตามสัดส่วน (เดิมสูงตายตัว → วงล้อหดเล็ก) */
+  html.touch #wheelDialog.huge{height:100dvh; max-height:none}
+  @media (max-width:760px){ dialog.huge .flavorlayout{grid-template-columns:1fr} }   /* ต้องชนะ dialog.huge .flavorlayout (2 คอลัมน์) */
+  .pophint{position:fixed; left:50%; bottom:28px; transform:translateX(-50%); z-index:2147483647; background:rgba(20,20,22,.88); color:#fff;
+    padding:9px 16px; border-radius:999px; font-size:14px; pointer-events:none; opacity:0; transition:opacity .3s; white-space:nowrap; max-width:92vw; overflow:hidden; text-overflow:ellipsis}
+  .pophint.show{opacity:1}
+  /* 3) ป้ายชื่อไอคอนด้านซ้าย ขึ้นทันที (ไม่ต้องรอ tooltip ของระบบ) */
+  .sidetip{position:fixed; z-index:20; background:var(--text); color:var(--panel); padding:5px 10px; border-radius:8px; font-size:13px; font-weight:600;
+    white-space:nowrap; pointer-events:none; opacity:0; transform:translateY(-50%); transition:opacity .06s}
+  .sidetip.show{opacity:1}
+  html.touch .sidetip{display:none}
+  /* Liquid Glass (ลักษณะคล้าย) — เฉพาะเครื่อง Apple ที่ระบบรองรับ (macOS/iOS 26+) · html.glass ตั้งจาก JS */
+  html.glass .sidetools .iconbtn{background:rgba(255,255,255,.16); border:1px solid rgba(255,255,255,.5); border-radius:16px; overflow:visible;
+    -webkit-backdrop-filter:blur(18px) saturate(180%); backdrop-filter:blur(18px) saturate(180%);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.75), inset 0 -1px 1px rgba(0,0,0,.06), 0 6px 20px rgba(0,0,0,.14)}
+  html.glass .sidetools .iconbtn::before{content:""; position:absolute; inset:1px; border-radius:15px; pointer-events:none;
+    background:linear-gradient(160deg, rgba(255,255,255,.55) 0%, rgba(255,255,255,.08) 42%, rgba(255,255,255,0) 60%, rgba(255,255,255,.18) 100%)}
+  html.glass .sidetools .iconbtn:hover{background:rgba(255,255,255,.26); transform:scale(1.04)}
+  @media (prefers-color-scheme: dark){
+    html.glass .sidetools .iconbtn{background:rgba(255,255,255,.07); border-color:rgba(255,255,255,.22);
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.28), 0 6px 20px rgba(0,0,0,.4)}
+    html.glass .sidetools .iconbtn::before{background:linear-gradient(160deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,0) 50%, rgba(255,255,255,.06) 100%)}
+  }
+  dialog.globe #globeBox{width:100%; height:100%}
+  dialog.wide{max-width:1040px; width:calc(100% - 24px); max-height:calc(100vh - 24px); overflow:auto}
+  .panelbody{padding:18px 20px 22px; position:relative}
+  .panelbody h2{margin:0 0 5px; font-size:19px; padding-right:40px}
+  .xbtn{position:absolute; top:12px; right:12px; width:34px; height:34px; padding:0; border-radius:50%; font-size:16px}
+  .flavorlayout{display:grid; grid-template-columns:minmax(0,1.35fr) minmax(240px,1fr); gap:16px; align-items:start}
+  .fdetail{background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:15px 16px; position:sticky; top:0}
+  .fdetail .empty{color:var(--muted); font-size:13.5px; line-height:1.6}
+  .fpath{font-size:11.5px; color:var(--muted); margin-bottom:6px}
+  .fname{display:flex; align-items:center; gap:9px; font-size:18px; font-weight:700; margin:0 0 8px}
+  .fchip{width:18px; height:18px; border-radius:5px; border:1px solid rgba(0,0,0,.2); flex:none}
+  .ftag{display:inline-block; font-size:11.5px; border-radius:999px; padding:2px 9px; margin-bottom:10px; border:1px solid var(--line)}
+  .ftag.good{color:var(--ok); border-color:var(--ok)} .ftag.defect{color:var(--err); border-color:var(--err)} .ftag.neutral{color:var(--warn); border-color:var(--warn)}
+  .fdesc{font-size:14.5px; line-height:1.65; margin:0 0 10px}
+  .ffrom{font-size:13px; line-height:1.6; color:var(--muted); margin:0 0 14px}
+  .ffrom b{color:var(--text)}
+  .fsubs{display:flex; flex-wrap:wrap; gap:5px; margin:0 0 14px}
+  .fsubs button{font-size:11.5px; padding:3px 9px; border-radius:999px}
+  .panelbody .lead{color:var(--muted); font-size:13.5px; margin:0 0 4px; line-height:1.6}
+  .panelbody .lead2{color:var(--brand); font-size:12.5px; margin:0 0 16px}
+  .wheelbox{background:var(--wheelbg); border-radius:14px; padding:10px; border:1px solid var(--line)}
+  .wheel-svg{width:100%; height:auto; display:block}
+  .wedge{cursor:pointer; transition:opacity .12s}
+  .wedge:hover{opacity:.72}
+  .wedge-label{font-weight:700; letter-spacing:.2px; user-select:none; font-family:Arial,Helvetica,sans-serif}
+
+  /* ---------- แผงระดับการคั่ว ---------- */
+  .roastbar{display:flex; gap:5px; margin:0 0 20px}
+  .roastbar button{
+    flex:1; border:1px solid var(--line); border-radius:9px; padding:9px 3px 7px;
+    display:flex; flex-direction:column; align-items:center; gap:5px; background:var(--panel);
+  }
+  .roastbar button:hover{border-color:var(--brand)}
+  .roastbar button.on{border-color:var(--brand); border-width:2px; background:var(--brand-soft)}
+  .swatch{width:100%; height:16px; border-radius:4px; border:1px solid rgba(0,0,0,.18)}
+  .roastbar small{font-size:9px; color:var(--muted); line-height:1.15; text-align:center}
+  .roastbar button.on small{color:var(--brand); font-weight:700}
+
+  .beans{display:flex; gap:22px; flex-wrap:wrap; justify-content:center; margin:0 0 18px}
+  .beancard{
+    background:var(--panel); border:1px solid var(--line); border-radius:13px;
+    padding:16px 22px; text-align:center; min-width:168px;
+  }
+  .beancard .bean{width:104px; height:104px; display:block; margin:0 auto 8px}
+  .beancard b{font-size:14px}
+  .roastinfo{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:15px 17px}
+  .roastinfo h3{margin:0 0 9px; font-size:16px}
+  .roastinfo dl{display:grid; grid-template-columns:auto 1fr; gap:6px 14px; margin:0; font-size:13.5px}
+  .roastinfo dt{color:var(--muted)}
+  .roastinfo dd{margin:0}
+  .roastinfo .desc{margin:11px 0 0; font-size:13.5px; line-height:1.65}
+  .beannote{font-size:12px; color:var(--muted); text-align:center; margin:0 0 18px}
+
+  dialog{
+    border:1px solid var(--line); border-radius:14px; background:var(--panel); color:var(--text);
+    padding:0; max-width:480px; width:calc(100% - 32px);
+  }
+  dialog::backdrop{background:rgba(0,0,0,.45)}
+  /* ---------- Liquid Glass ทั้งแอป (html.lg) · สีพื้นผิวผสมความโปร่งตาม --gl · หน้าต่าง native (html.wv) เห็นเดสก์ท็อปเบลอข้างหลัง */
+  html.lg{ --glp:min(1, calc(var(--gl) + .2));
+    --bg:color-mix(in srgb, #f6f3ef calc(var(--gl) * 100%), transparent);
+    --panel:color-mix(in srgb, #fffdfb calc(var(--glp) * 100%), transparent);
+    --soft:color-mix(in srgb, #ffffff calc(var(--glp) * 100%), transparent);
+    --brand-soft:color-mix(in srgb, #f0e4d8 calc(var(--glp) * 100%), transparent);
+    --hi:rgba(255,255,255,.55) }
+  @media (prefers-color-scheme: dark){ html.lg:not([data-theme="light"]){
+    --bg:color-mix(in srgb, #17120e calc(var(--gl) * 100%), transparent);
+    --panel:color-mix(in srgb, #211a15 calc(var(--glp) * 100%), transparent);
+    --soft:color-mix(in srgb, #2c241e calc(var(--glp) * 100%), transparent);
+    --brand-soft:color-mix(in srgb, #2e231b calc(var(--glp) * 100%), transparent);
+    --hi:rgba(255,255,255,.14) } }
+  html.lg:not(.wv) body{background:var(--bg0)}          /* เบราว์เซอร์: พื้นหลังหน้ายังทึบ · กระจกเฉพาะแผง/กล่อง */
+  html.lg :is(.bubble, dialog:not(.globe), textarea, .fdetail, .roastinfo, .bq-card, .bq-box, .setstatus, .quota, #btnSettings){
+    -webkit-backdrop-filter:blur(22px) saturate(170%); backdrop-filter:blur(22px) saturate(170%);
+    box-shadow:inset 0 1px 0 var(--hi), 0 4px 18px rgba(0,0,0,.08)}
+  html.lg #btnSettings, html.lg .quota{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:6px 11px}
+  html.lg dialog::backdrop{background:rgba(0,0,0,.22); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px)}
+  .glassrow input[type=range]{width:150px; padding:0; accent-color:var(--brand)}
+  .glassrow output{width:3.2em; text-align:right; color:var(--muted); font-size:12.5px}
+  .dlg{padding:22px}
+  .dlg h2{margin:0 0 10px; font-size:17px}
+  .dlg p{color:var(--muted); font-size:13.5px; line-height:1.62; margin:0 0 12px}
+  .dlg ul{margin:0 0 12px; padding-left:20px; color:var(--muted); font-size:13.5px; line-height:1.62}
+  .dlg li{margin:5px 0}
+  .dlg b{color:var(--text)}
+  .dlg input{
+    width:100%; font:inherit; padding:10px 12px; border-radius:8px;
+    border:1px solid var(--line); background:var(--bg); color:var(--text);
+  }
+  .dlg input:focus{outline:none; border-color:var(--brand)}
+  .dlg input[type=checkbox]{width:auto; padding:0; margin:0}
+  .dlg .row{display:flex; gap:9px; justify-content:flex-end; margin-top:16px; align-items:center}
+  .dlg a{color:var(--brand)}
+  .note{font-size:12.5px; margin-top:10px}
+  .note.err{color:var(--err)}  .note.ok{color:var(--ok)}
+  .testchk{margin-top:16px; font-size:13.5px; color:var(--text)}
+  .dlg{position:relative}
+  .dlg h3{margin:18px 0 6px; font-size:14.5px}
+  .setstatus{font-size:12.5px !important; background:var(--bg); border-radius:8px; padding:8px 11px; margin:0 0 14px !important}
+  .setrow{display:flex; align-items:center; gap:10px; margin:0 0 10px; font-size:13.5px}
+  .setrow label{flex:1}
+  .keyrow{display:flex; gap:8px}
+  .keyrow input{flex:1}
+  .chk{display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--muted); margin-right:auto; cursor:pointer}
+  .big{
+    background:var(--brand-soft); border-radius:9px; padding:11px 13px; margin:0 0 13px;
+    font-size:14px; color:var(--text); line-height:1.6;
+  }
+
+  /* ---------- v9 Barista: คิวบาริสต้า + 📷 จำรูป ---------- */
+  .sidetools .iconbtn{position:relative}
+  .iconbtn[hidden]{display:none}
+  .lbltable th{text-align:left; font-weight:600; color:var(--muted); padding:2px 12px 2px 0; vertical-align:top; white-space:nowrap}
+  .lbltable td{padding:2px 0; overflow-wrap:anywhere}
+  .bq-badge{position:absolute; top:-5px; right:-5px; min-width:20px; height:20px; padding:0 5px; border-radius:10px;
+            background:var(--err); color:#fff; font-size:11.5px; font-weight:700; line-height:20px; text-align:center}
+  .bq-badge[hidden]{display:none}
+  dialog.bq .panelbody{padding:16px 16px 20px}
+  .bq-grid{display:grid; gap:14px; grid-template-columns:minmax(0,1fr); grid-template-areas:"input" "queue" "picker" "settings"}
+  @media (min-width:900px){
+    .bq-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); grid-template-areas:"input queue" "picker queue" "settings queue" "rest queue"; grid-template-rows:auto auto auto 1fr; align-items:start}
+  }
+  .bq-input{grid-area:input} .bq-queue{grid-area:queue} .bq-picker{grid-area:picker} .bq-settings{grid-area:settings}
+  .bq-box{background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:12px 13px}
+  .bq-box h3{margin:0 0 8px; font-size:14.5px}
+  .bq button, .bq select, .bq input[type=text], .bq input[type=number], .bq input[type=search]{min-height:44px}
+  .bq .xbtn{min-height:34px}
+  .bq input[type=text], .bq input[type=number], .bq input[type=search], .bq select{
+    font:inherit; font-size:14px; color:var(--text); background:var(--soft); border:1px solid var(--line); border-radius:8px; padding:6px 10px; min-width:0}
+  .bq input:focus{outline:none; border-color:var(--brand)}
+  .bq-row{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+  .bq-row > input[type=text], .bq-row > input[type=search]{flex:1 1 150px}
+  .bq-small{font-size:12px; color:var(--muted); line-height:1.5; margin:5px 0 0}
+  .bq-msg{font-size:13px; margin:8px 0 0; line-height:1.55}
+  .bq-msg.err{color:var(--err)} .bq-msg.ok{color:var(--ok)}
+  .bq-ai{margin-top:8px; border:1px dashed var(--brand); border-radius:10px; padding:9px 11px; background:var(--panel)}
+  .bq-ai ul{margin:6px 0; padding-left:18px; font-size:13.5px}
+  .bq-tabs{display:flex; gap:6px; flex-wrap:wrap; margin:0 0 8px}
+  .bq-tabs button{border-radius:999px; padding:6px 13px}
+  .bq-tabs button.on{background:var(--brand); border-color:var(--brand); color:#fff}
+  .bq-menus{display:grid; grid-template-columns:repeat(auto-fill,minmax(122px,1fr)); gap:6px; margin-top:8px; max-height:260px; overflow:auto}
+  .bq-menus button{text-align:left; line-height:1.3; padding:6px 9px; font-size:13px}
+  .bq-menus button small{display:block; color:var(--muted); font-size:11px}
+  .bq-line{display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:8px 0; border-top:1px solid var(--line)}
+  .bq-line:first-child{border-top:none}
+  .bq-line .nm{flex:1 1 130px; font-weight:600; font-size:13.5px}
+  .bq-line select{padding:4px 6px; font-size:13px; max-width:130px}
+  .bq-qty{display:inline-flex; align-items:center; gap:2px}
+  .bq-qty button{min-width:44px; padding:0}
+  .bq-qty b{min-width:26px; text-align:center}
+  .bq-remind{display:flex; flex-direction:column; gap:5px; margin:0 0 12px}
+  .bq-remind:empty{display:none}
+  .bq-remind div{font-size:13px; border-radius:8px; padding:6px 11px; background:var(--brand-soft); border-left:4px solid var(--warn)}
+  .bq-remind div.overdue, .bq-remind div.cup-over{border-left-color:var(--err); color:var(--err)}
+  .bq-remind div.late, .bq-remind div.soon{border-left-color:var(--warn); color:var(--warn)}
+  .bq-remind div.more{background:none; border:none; padding:0}
+  .bq-remind div.more button{width:100%; min-height:44px}
+  .bq-warn{background:var(--err); color:#fff; border-radius:8px; padding:9px 12px; margin:0 0 10px; font-size:13.5px; line-height:1.5}
+  .bq-warn:empty{display:none}
+  .bq-toast{position:sticky; bottom:8px; z-index:3; margin-top:10px}
+  .bq-toast:empty{display:none}
+  .bq-toast div{display:flex; gap:10px; align-items:center; justify-content:space-between; background:var(--text); color:var(--bg); border-radius:10px; padding:8px 12px; box-shadow:0 2px 10px rgba(0,0,0,.4)}
+  .bq-toast button{min-height:40px}
+  .bq-remind div.restock{border-left-color:var(--brand); display:flex; gap:8px; align-items:center; justify-content:space-between}
+  .bq-remind div button{min-height:36px; padding:4px 12px}
+  .bq-card{background:var(--panel); border:1px solid var(--line); border-left:5px solid var(--ok); border-radius:12px; padding:11px 12px; margin:0 0 10px}
+  .bq-card.soon{border-left-color:var(--warn)} .bq-card.overdue{border-left-color:var(--err)} .bq-card.pinned{border-left-color:var(--brand)}
+  .bq-head{display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline}
+  .bq-head .no{font-size:20px; font-weight:800}
+  .bq-head .meta{font-size:12.5px; color:var(--muted)}
+  .bq-reason{font-size:12.5px; margin:2px 0 6px; color:var(--muted)}
+  .bq-reason.over{color:var(--err)} .bq-reason.warn{color:var(--warn)} .bq-reason.pin{color:var(--brand)}
+  .bq-item{padding:7px 0; border-top:1px solid var(--line)}
+  .bq-item .t{font-size:14px; font-weight:600}
+  .bq-item .t em{font-style:normal; font-weight:400; color:var(--muted); font-size:12.5px}
+  .bq-cups{display:flex; flex-wrap:wrap; gap:6px; margin-top:6px}
+  .bq-cup{min-height:44px; min-width:64px; padding:4px 10px; font-variant-numeric:tabular-nums; border-radius:10px}
+  .bq-cup.lv-ok{background:var(--ok); border-color:var(--ok); color:#fff}
+  .bq-cup.lv-warn{background:var(--warn); border-color:var(--warn); color:#fff}
+  .bq-cup.lv-over{background:var(--err); border-color:var(--err); color:#fff}
+  .bq-cup.lv-done{background:var(--brand-soft); color:var(--muted)}
+  .bq-recipe{font-size:12.5px; line-height:1.6; color:var(--muted); background:var(--bg); border-radius:8px; padding:7px 10px; margin-top:6px}
+  .bq-acts{display:flex; flex-wrap:wrap; gap:6px; margin-top:9px}
+  .bq-acts button{min-width:44px; padding:4px 11px}
+  .bq-acts .spacer{flex:1}
+  .bq-hist{font-size:12.5px; color:var(--muted); margin:2px 2px 0}
+  .bq-setrow{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:0 0 10px; font-size:13.5px}
+  .bq-setrow input[type=number]{width:96px}
+  .bq-rs{display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:6px 0; border-top:1px solid var(--line); font-size:13.5px}
+  .bq-rs span{flex:1 1 120px}
+  .bq-settings summary{cursor:pointer; font-weight:700; min-height:44px; display:flex; align-items:center}
+  .bq-ident{margin-top:10px}
+  .bq-cm{display:flex; flex-direction:column; gap:3px; min-width:0}
+  .bq-cm > button:first-child{width:100%; white-space:normal; overflow-wrap:anywhere}
+  .bq-cm .acts{display:flex; gap:3px}
+  .bq-cm .acts button{flex:1; min-height:44px; padding:0; text-align:center}
+  .bq-micbtn.on{background:var(--err); border-color:var(--err); color:#fff}
+  .bq-mk{display:flex; flex-direction:column; gap:3px; margin:0 0 8px}
+  .bq-mk .bq-ai{margin-top:4px}
+  #menuDialog{width:min(560px, calc(100% - 20px)); max-height:calc(100vh - 20px); overflow:auto}
+  #menuDialog .dlg input[type=text], #menuDialog .dlg input[type=number], #menuDialog .dlg select, #menuDialog .dlg textarea{
+    width:100%; min-height:44px; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); font:inherit; font-size:14px}
+  #menuDialog .dlg textarea{min-height:64px; resize:vertical}
+  #menuDialog button{min-height:44px}
+  .mk-lab{display:block; font-size:12.5px; color:var(--muted); margin:10px 0 3px}
+  .mk-names{display:grid; grid-template-columns:1fr 1fr; gap:8px}
+  .mk-seg{display:flex; gap:6px}
+  .mk-seg button{flex:1; border-radius:10px}
+  .mk-seg button.on{background:var(--brand); border-color:var(--brand); color:#fff}
+  .mk-comp{border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:0 0 8px; background:var(--panel)}
+  .mk-comp .top{display:flex; align-items:center; gap:8px; justify-content:space-between}
+  .mk-comp .top b{flex:1; font-size:14px}
+  .mk-comp .top .val{font-variant-numeric:tabular-nums; font-weight:700; white-space:nowrap}
+  .mk-comp input[type=range]{width:100%; height:44px; margin:2px 0 0; accent-color:var(--brand)}
+  .mk-comp .ex{display:flex; gap:8px; align-items:center; font-size:12.5px; color:var(--muted)}
+  .mk-comp .ex input{width:96px !important}
+  .mk-ratio{font-size:13.5px; font-weight:700; color:var(--brand); margin:2px 0 8px}
+  .mk-add{display:grid; grid-template-columns:1fr 1fr auto; gap:6px; align-items:center}
+  .mk-ai{background:var(--brand-soft); border-left:4px solid var(--warn); border-radius:8px; padding:7px 11px; font-size:13px; margin:0 0 8px}
+  #menuDialog .row{flex-wrap:wrap}
+  .identcard{display:flex; flex-wrap:wrap; gap:12px; align-items:flex-start}
+  .identcard img.thumb{width:72px; height:72px; object-fit:cover; border-radius:10px; flex:none}
+  .identcard .body{flex:1 1 200px; min-width:0}
+  .identcard figure{margin:8px 0 0}
+  .identcard figure img{display:block; width:100%; max-width:320px; max-height:220px; object-fit:cover; border-radius:10px}
+  .identcard figcaption{font-size:11px; color:var(--muted); margin-top:4px}
+  .photobtn{width:44px; min-height:44px; padding:0; font-size:19px; flex:none; border-radius:10px}
+  .composer > .photobtn, .composer > #btnSend{height:44px; min-height:44px; border-radius:10px; flex:none}   /* 📷 · กล่องพิมพ์ · ส่ง สูงเท่ากัน */
+  .composer > #btnSend{min-width:64px; padding:0 14px}
+  .msg.me .bubble img.thumb{display:block; width:96px; height:96px; object-fit:cover; border-radius:8px}
+  @media (max-width:640px){
+    dialog.bq .panelbody{padding:14px 11px 18px}
+    .bq-menus{max-height:220px}
+  }
+
+  @media (max-width:640px){
+    .bubble{max-width:100%}
+    main{padding:14px 12px}
+    .topbar{gap:4px; padding:8px 10px 0}
+    .sidetools{left:6px}
+    .sidetools .iconbtn{width:38px; height:38px}
+    .quota #quotaText{max-width:110px; overflow:hidden; text-overflow:ellipsis}
+    .iconbtn .lbl{display:none}
+    .flavorlayout{grid-template-columns:1fr}
+    .roastbar{flex-wrap:wrap}
+    .roastbar button{min-width:60px}
+  }
+
+  /* ---------- มือถือ/จอแคบ: รวมปุ่มทั้งหมด (ไอคอนซ้าย + ตั้งค่า + โควตา) ไว้ในปุ่มเมล็ดกาแฟมุมซ้ายบน ---------- */
+  .beanbtn, .beanmenu{display:none}
+  @media (max-width:760px){
+    .sidetools, .topbar{display:none}
+    main{padding-top:58px}                                  /* ข้อความแรกไม่อยู่ใต้ปุ่มเมล็ด */
+    .beanbtn{display:flex; align-items:center; justify-content:center; position:fixed; z-index:7;
+      left:10px; top:calc(env(safe-area-inset-top, 0px) + 8px); width:44px; height:44px; padding:0; border-radius:50%;
+      color:var(--brand); background:var(--panel); border:1px solid var(--line); box-shadow:0 2px 10px rgba(0,0,0,.12)}
+    .beanbtn svg{width:24px; height:24px; transition:transform .2s}
+    .beanbtn[aria-expanded="true"] svg{transform:rotate(90deg)}
+    .beanbtn .menudot{position:absolute; top:3px; right:3px; width:9px; height:9px; border-radius:50%; border:1.5px solid var(--panel)}
+    .beanbtn .menudot.warn{background:var(--warn)} .beanbtn .menudot.out{background:var(--err)}
+    .beanbtn .menudot[hidden]{display:none}
+    .beanmenu{display:block; position:fixed; z-index:8; left:10px; top:calc(env(safe-area-inset-top, 0px) + 58px);
+      min-width:220px; max-width:calc(100vw - 20px); background:var(--bg0, var(--panel));   /* ทึบ: อ่านออกแม้แชทข้างหลังมีตัวหนังสือ */ border:1px solid var(--line); border-radius:14px;
+      box-shadow:0 10px 30px rgba(0,0,0,.2); padding:6px; transform-origin:top left; animation:bmIn .14s ease-out}
+    .beanmenu[hidden]{display:none}
+    .beanmenu button{display:flex; align-items:center; gap:12px; width:100%; min-height:46px; padding:0 12px; border:0; border-radius:10px;
+      background:none; font-size:15px; text-align:left; position:relative}
+    .beanmenu button:active{background:var(--soft)}
+    .beanmenu .ico{font-size:20px; width:26px; text-align:center}
+    .beanmenu .bq-badge{position:static; margin-left:auto}
+    .beanmenu hr{border:0; border-top:1px solid var(--line); margin:4px 6px}
+    .beanmenu .bm-quota{display:flex; align-items:center; gap:8px; padding:8px 12px 6px; font-size:13px; color:var(--muted)}
+    .beanmenu .bm-quota .dotq{width:7px; height:7px; border-radius:50%; background:var(--ok)}
+    .beanmenu .bm-quota.warn{color:var(--warn)} .beanmenu .bm-quota.warn .dotq{background:var(--warn)}
+    .beanmenu .bm-quota.out{color:var(--err)} .beanmenu .bm-quota.out .dotq{background:var(--err)}
+  }
+  @keyframes bmIn{from{opacity:0; transform:scale(.94)}to{opacity:1; transform:none}}
+  html.lg .beanbtn, html.lg .beanmenu{-webkit-backdrop-filter:blur(22px) saturate(170%); backdrop-filter:blur(22px) saturate(170%)}
+  /* 📷 เลือกที่มาของรูป */
+  .pm-seg{display:flex; gap:8px; margin:0 0 12px}
+  .pm-seg button{flex:1; min-height:44px}
+  .pm-seg button[aria-pressed="true"]{background:var(--brand); border-color:var(--brand); color:#fff}
+  .pm-src{display:flex; flex-direction:column; gap:8px}
+  .pm-src button{min-height:50px; font-size:15px; display:flex; align-items:center; gap:12px; padding:0 16px; text-align:left}
+  .pm-src button[hidden]{display:none}
+  /* 🛠️ หน้าต่างเครื่องชง (v11) */
+  .mch-tabs{display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 14px}
+  .mch-tabs button{padding:7px 12px; border-radius:999px; font-size:13.5px; min-height:38px}
+  .mch-tabs button[aria-pressed="true"]{background:var(--brand); border-color:var(--brand); color:#fff}
+  .mch-grid{display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:14px}
+  .mch-card{border:1px solid var(--line); border-radius:14px; padding:12px 14px; background:var(--panel)}
+  .mch-card h3{margin:0 0 8px; font-size:15px}
+  .mch-std{width:100%; border-collapse:collapse; font-size:13.5px}
+  .mch-std th{text-align:left; font-weight:500; color:var(--muted); padding:4px 8px 4px 0; white-space:nowrap; vertical-align:top}
+  .mch-std td{padding:4px 0}
+  .mch-notes{margin:8px 0 0; padding-left:18px; font-size:12.5px; color:var(--muted)}
+  .mch-form{display:grid; grid-template-columns:auto 1fr; gap:7px 10px; align-items:center; font-size:13.5px}
+  .mch-seg{display:flex; gap:4px; flex-wrap:wrap}
+  .mch-seg button{flex:1; padding:5px 6px; font-size:12.5px; border-radius:8px; min-height:34px}
+  .mch-seg button[aria-pressed="true"]{background:var(--brand-soft); border-color:var(--brand); color:var(--brand); font-weight:600}
+  .mch-form input, .mch-form select{font:inherit; padding:6px 8px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); min-width:0}
+  .mch-res{margin-top:10px; padding:10px 12px; border-radius:12px; background:var(--brand-soft); font-size:13.5px}
+  .mch-res .big{font-size:16px; font-weight:600; color:var(--brand)}
+  .mch-res ul{margin:6px 0 0; padding-left:18px}
+  .mch-res .warn{color:var(--warn)}
+  .mch-fix{display:flex; flex-wrap:wrap; gap:6px}
+  .mch-fix button{padding:6px 10px; border-radius:999px; font-size:13px}
+  .mch-fixout{margin:8px 0 0; padding-left:18px; font-size:13.5px}
+  .mch-lesson{border-top:1px solid var(--line); padding:8px 0 2px}
+  .mch-lesson:first-of-type{border-top:0}
+  .mch-lesson summary{cursor:pointer; font-weight:600; font-size:13.5px}
+  .mch-lesson p{margin:6px 0 2px; font-size:13px; line-height:1.6}
+  .mch-src{font-size:11.5px; color:var(--muted); margin-top:6px}
+  .mch-src a{color:inherit}
+  .mch-actions{display:flex; gap:8px; flex-wrap:wrap; margin-top:12px}
+  .mch-actions button.primary{min-height:40px}
+  #camDialog video{display:block; width:min(560px, 80vw); max-height:60vh; border-radius:10px; background:#000}
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
+</head>
+<body>
+
+<!-- มือถือ: ปุ่มเมล็ดกาแฟมุมซ้ายบน = เมนูรวม (สร้างรายการจากปุ่มเดิมตอนกดเปิด) -->
+<button class="beanbtn" id="btnMenu" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="beanMenu">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="7.2" ry="10" transform="rotate(35 12 12)" fill="currentColor"/>
+    <path d="M15.6 4.9c-2.9 2.1-1.1 5.3-3.1 7.4s-4.9 1.4-6.4 4.4" fill="none" stroke="var(--panel)" stroke-width="1.7" stroke-linecap="round"/></svg>
+  <i class="menudot" id="menuDot" hidden></i><span class="bq-badge" id="menuBadge" hidden>0</span>
+</button>
+<div class="beanmenu" id="beanMenu" role="menu" hidden></div>
+
+<!-- วงล้อกลิ่นรส / ระดับการคั่ว: ไอคอนเรียงแนวตั้ง ชิดซ้าย กึ่งกลางความสูงจอ -->
+<nav class="sidetools">
+  <button class="iconbtn" id="btnWheel"><span class="ico">🎨</span></button>
+  <button class="iconbtn" id="btnRoast"><span class="ico">🔥</span></button>
+  <button class="iconbtn" id="btnBarista"><span class="ico">🧾</span><span class="bq-badge" id="bqBadge" hidden>0</span></button>
+  <button class="iconbtn" id="btnTea"><span class="ico">🍵</span></button>
+  <button class="iconbtn" id="btnCoffeeGlobe"><span class="ico">☕</span></button>
+  <button class="iconbtn" id="btnMachines"><span class="ico">🛠️</span></button>
+</nav>
+
+<div class="topbar">
+  <div class="quota" id="quota" title=""><span class="dotq"></span><span id="quotaText">…</span></div>
+  <button class="iconbtn" id="btnSettings"><span id="settingsLbl"></span><span class="ico">⚙️</span></button>
+</div>
+
+<section class="chatview" id="viewChat">
+  <main id="main"><div class="wrap" id="chat"></div></main>
+  <footer>
+    <div class="composer">
+      <button class="photobtn" id="btnPhoto" type="button">📷</button>
+      <textarea id="input" rows="1"></textarea>
+      <button class="primary" id="btnSend"></button>
+    </div>
+    <div class="hint" id="hint"></div>
+  </footer>
+  <div id="brewStage" hidden></div>
+</section>
+
+<!-- 🛠️ เครื่องชง 5 แบบ (v11): ค่ามาตรฐาน · หาค่าผสม · แก้รส · บทเรียน · 3D — คิดในเครื่อง (ui/brewcalc.js) ไม่ใช้ AI -->
+<dialog id="machineDialog" class="wide">
+  <div class="panelbody">
+    <h2 id="mchTitle"></h2>
+    <p class="lead" id="mchSub"></p>
+    <div class="mch-tabs" id="mchTabs" role="group"></div>
+    <div id="mchBody"></div>
+  </div>
+</dialog>
+
+<!-- วงล้อกลิ่นรส: กดช่องไหนก็ได้ → ดูคำอธิบายก่อน → ถามเพิ่มเติมในแชทได้ -->
+<dialog id="wheelDialog" class="wide huge">
+  <div class="panelbody">
+    <h2 id="wheelTitle"></h2>
+    <p class="lead" id="wheelSub"></p>
+    <p class="lead2" id="wheelHint"></p>
+    <div class="flavorlayout">
+      <div class="wheelbox" id="wheelBox"></div>
+      <div class="fdetail" id="fdetail"></div>
+    </div>
+  </div>
+</dialog>
+
+<!-- ระดับการคั่ว: ดูอย่างเดียว -->
+<dialog id="roastDialog" class="wide">
+  <div class="panelbody">
+    <h2 id="roastTitle"></h2>
+    <p class="lead" id="roastSub"></p>
+    <div class="roastbar" id="roastBar"></div>
+    <div class="beans" id="beans"></div>
+    <p class="beannote" id="beanNote"></p>
+    <div class="roastinfo" id="roastInfo"></div>
+  </div>
+</dialog>
+
+<dialog id="introDialog">
+  <div class="dlg">
+    <h2 id="introTitle"></h2>
+    <div class="big" id="introLimit"></div>
+    <ul>
+      <li id="introQuick"></li>
+      <li id="introQuota"></li>
+      <li id="introWhy"></li>
+      <li id="introSwitch"></li>
+      <li id="introReset"></li>
+      <li id="introFree"></li>
+    </ul>
+    <div class="row">
+      <label class="chk"><input type="checkbox" id="introSkip"><span id="dontShow"></span></label>
+      <button class="primary" id="introOk"></button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="keyDialog">
+  <div class="dlg">
+    <h2 id="settingsTitle"></h2>
+    <p class="setstatus" id="status">…</p>
+    <div class="setrow"><label id="langLbl" for="langSel"></label><select id="langSel"></select></div>
+    <div class="setrow"><label id="clearLbl"></label><button id="btnReset"></button></div>
+    <div class="setrow glassrow" id="glassRow" hidden><label for="glassRange" id="glassLbl"></label>
+      <input type="range" id="glassRange" min="0" max="80" step="5"><output id="glassVal"></output></div>
+    <label class="chk" style="color:var(--text); font-size:13.5px"><input type="checkbox" id="keepHist"><span id="keepHistLbl"></span></label>
+    <p class="note" id="keepHistNote" style="color:var(--muted); margin:4px 0 12px"></p>
+    <div class="setrow" id="fbRow" style="display:none"><label id="fbCountLbl"></label><button id="btnFbExport"></button></div>
+    <h3 id="keyTitle"></h3>
+    <p id="keyBody"></p>
+    <div class="keyrow">
+      <input id="keyInput" type="password" autocomplete="off" spellcheck="false">
+      <button class="primary" id="keySave"></button>
+    </div>
+    <div class="note" id="keyNote"></div>
+    <label class="chk testchk"><input type="checkbox" id="fullAi"><span id="fullAiLbl"></span></label>
+    <p class="note" id="fullAiNote" style="color:var(--muted); margin:4px 0 0"></p>
+    <label class="chk testchk"><input type="checkbox" id="testMode"><span id="testModeLbl"></span></label>
+    <p class="note" id="testModeNote" style="color:var(--muted); margin:4px 0 0"></p>
+    <div class="row"><button id="keyCancel"></button></div>
+  </div>
+</dialog>
+
+<dialog id="srcDialog">
+  <div class="dlg">
+    <h2 id="srcTitle"></h2>
+    <p class="note" id="srcLabel"></p>
+    <p class="srctext" id="srcText"></p>
+  </div>
+</dialog>
+
+<!-- v9 Barista: คิวออร์เดอร์ + ปุ่มเมนู + จับเวลาต่อแก้ว + เตือน (ข้อมูลอยู่ใน localStorage ของเครื่องนี้) -->
+<dialog id="baristaDialog" class="wide bq">
+  <div class="panelbody">
+    <h2 id="bqTitle"></h2>
+    <p class="lead" id="bqLocal"></p>
+    <div class="bq-warn" id="bqWarn" role="alert"></div>
+    <div class="bq-remind" id="bqRemind"></div>
+    <div class="bq-grid">
+      <section class="bq-box bq-input">
+        <div class="bq-row">
+          <input type="text" id="bqText" maxlength="500" autocomplete="off" spellcheck="false">
+          <button class="primary" id="bqAddBtn"></button>
+          <button class="photobtn bq-micbtn" id="bqMicBtn" type="button" hidden>🎤</button>
+          <button class="photobtn" id="bqPhotoBtn" type="button">📷</button>
+        </div>
+        <p class="bq-small" id="bqMicNote" hidden></p>
+        <p class="bq-small" id="bqPhotoLimit"></p>
+        <div id="bqMsg"></div>
+        <div id="bqIdent" class="bq-ident"></div>
+      </section>
+      <section class="bq-queue">
+        <h3 id="bqQueueTitle" style="margin:0 0 8px; font-size:15px"></h3>
+        <div id="bqQueue"></div>
+        <p class="bq-hist" id="bqHist"></p>
+      </section>
+      <section class="bq-box bq-picker">
+        <div class="bq-tabs" id="bqTabs"></div>
+        <input type="search" id="bqSearch" style="width:100%" autocomplete="off">
+        <div class="bq-menus" id="bqMenus"></div>
+        <h3 id="bqBasketTitle" style="margin:14px 0 4px"></h3>
+        <div id="bqBasket"></div>
+      </section>
+      <details class="bq-box bq-settings" id="bqSettingsBox">
+        <summary id="bqSettingsTitle"></summary>
+        <div id="bqSettingsBody"></div>
+      </details>
+    </div>
+    <div class="bq-toast" id="bqToast"></div>
+  </div>
+</dialog>
+
+<dialog id="bqEditDialog">
+  <div class="dlg bq">
+    <h2 id="bqEditTitle"></h2>
+    <div id="bqEditBody"></div>
+    <div class="row"><button id="bqEditCancel"></button><button class="primary" id="bqEditSave"></button></div>
+  </div>
+</dialog>
+
+<dialog id="photoModeDialog">
+  <div class="dlg bq">
+    <h2 id="pmTitle"></h2>
+    <div class="pm-seg" id="pmSeg">
+      <button type="button" id="pmDrink" aria-pressed="true"></button>
+      <button type="button" id="pmBag" aria-pressed="false"></button>
+    </div>
+    <div class="pm-src">
+      <button type="button" id="pmCam"><span class="ico">📸</span><span id="pmCamLbl"></span></button>
+      <button type="button" id="pmLib"><span class="ico">🖼️</span><span id="pmLibLbl"></span></button>
+      <button type="button" id="pmFile"><span class="ico">📁</span><span id="pmFileLbl"></span></button>
+    </div>
+    <p class="bq-small" id="pmNote"></p>
+    <div class="row"><button id="pmCancel" style="min-height:44px"></button></div>
+  </div>
+</dialog>
+
+<!-- 📸 กล้องบนคอม (getUserMedia) · มือถือใช้กล้องของระบบผ่าน input capture แทน -->
+<dialog id="camDialog">
+  <div class="dlg bq">
+    <video id="camVideo" playsinline muted autoplay></video>
+    <p class="bq-small" id="camMsg"></p>
+    <div class="row"><button id="camCancel" style="min-height:44px"></button><button class="primary" id="camShoot" style="min-height:44px"></button></div>
+  </div>
+</dialog>
+
+<!-- 🍵 / 🌍 ลูกโลก 3D ชา · กาแฟ (ui/globe.js โหลดตอนกดปุ่มเท่านั้น · plan §4.9) -->
+<dialog id="globeDialog" class="globe huge">
+  <div id="globeBox"></div>
+</dialog>
+
+<dialog id="menuDialog">
+  <div class="dlg bq">
+    <h2 id="mkTitle"></h2>
+    <div id="mkBody"></div>
+    <div id="mkMsg"></div>
+    <div class="row" id="mkBtns"></div>
+  </div>
+</dialog>
+
+<input type="file" id="photoFile" accept="image/*" hidden>
+<input type="file" id="photoCam" accept="image/*" capture="environment" hidden>
+<input type="file" id="photoAny" hidden>
+
+<script src="i18n.js"></script>
+<script src="panels.js"></script>
+<script src="cfg.js"></script>
+<script src="engine.js"></script>
+<script src="backend.js"></script>
+<script src="barista_data.js"></script>
+<script src="barista.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const chat = $("chat"), main = $("main"), input = $("input");
+let noKey = false;
+let busy = false, lang = "en", T = window.I18N.en, quota = null, tick = null;
+let roastIdx = 3, showAllChips = false, wheelDrawn = false;
+const CHIPS_SHOWN = 6;
+
+function store(k, v){ try{ v===undefined ? localStorage.removeItem(k) : localStorage.setItem(k,v); }catch{} }
+function load(k){ try{ return localStorage.getItem(k); }catch{ return null; } }
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function render(text){
+  const lines = escapeHtml(text).split("\n");
+  let html = "", inList = false;
+  const inline = s => s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`(.+?)`/g, "<code>$1</code>");
+  for (const raw of lines){
+    const line = raw.trim();
+    const m = line.match(/^[*\-•]\s+(.*)$/);
+    if (m){
+      if (!inList){ html += "<ul>"; inList = true; }
+      html += "<li>" + inline(m[1]) + "</li>";
+    } else {
+      if (inList){ html += "</ul>"; inList = false; }
+      if (line) html += "<p>" + inline(line) + "</p>";
+    }
+  }
+  if (inList) html += "</ul>";
+  return html || "<p></p>";
+}
+const scroll = () => { main.scrollTop = main.scrollHeight; };
+
+// ---------- ป๊อปอัปวงล้อกลิ่นรส / ระดับการคั่ว (แทนแถบเมนูซ้ายเดิม)
+let flavorInfo = null, pickedFlavor = null;
+for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => $(b.dataset.close).close();
+// ----- ป้ายชื่อไอคอนด้านซ้าย: ขึ้นทันทีเมื่อเม้าส์ผ่าน (ไม่รอ tooltip ของระบบ ~1 วิ) · ใช้ข้อความจาก data-tip
+(function(){
+  const tip = document.createElement("div"); tip.className = "sidetip"; document.body.appendChild(tip);   // อยู่นอก .sidetools (มี transform → fixed เพี้ยน)
+  for (const b of document.querySelectorAll(".sidetools .iconbtn")){
+    b.addEventListener("mouseenter", () => {
+      const r = b.getBoundingClientRect();
+      tip.textContent = b.dataset.tip || b.title; tip.style.left = (r.right + 10) + "px"; tip.style.top = (r.top + r.height / 2) + "px";
+      tip.classList.add("show"); b.dataset.t = b.title; b.title = "";            // ปิด tooltip ของระบบไม่ให้ขึ้นซ้อน
+    });
+    b.addEventListener("mouseleave", () => { tip.classList.remove("show"); if (b.dataset.t) b.title = b.dataset.t; });
+    b.addEventListener("click", () => tip.classList.remove("show"));
+  }
+})();
+// ----- ปิด pop-up ทุกอัน: คอม = คลิกนอก pop-up · มือถือ/แท็บเล็ต = ปัดกลับ / ปุ่มย้อนกลับ (ไม่มีปุ่ม ✕)
+//   เปิด pop-up → pushState หนึ่งขั้น · ย้อนกลับ (Android back / iOS ปัดจากขอบซ้าย) → popstate → ปิดอันบนสุด
+//   ปิดด้วยวิธีอื่น (คลิกนอก / Esc / ปุ่มยกเลิก) → history.back() เอาขั้นที่ใส่ไว้ออก
+const IS_TOUCH = matchMedia("(pointer: coarse)").matches && matchMedia("(hover: none)").matches;
+// ล็อกหน้าจอบนมือถือ: ความสูงแอป = ส่วนที่มองเห็นจริง (หักคีย์บอร์ด iPhone) · กัน Safari เลื่อนทั้งหน้าตอนพิมพ์
+(() => {
+  const vv = window.visualViewport; if (!vv) return;
+  const fit = () => { document.documentElement.style.setProperty("--app-h", vv.height + "px"); if (window.scrollY || window.scrollX) window.scrollTo(0, 0); };
+  vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); fit();
+})();
+document.documentElement.classList.toggle("touch", IS_TOUCH);
+const popStack = [];
+// ประวัติ: ใช้ "ขั้นเดียว" ตลอดช่วงที่มี pop-up เปิดอยู่ (กัน stack หลุดเมื่อปิดไม่ตามลำดับ / ปิด-เปิดใน tick เดียว)
+let popEntry = false, popBackTimer = null, popSkip = 0, popByBack = 0;
+function popHint(d){
+  let n = 0; try { n = +localStorage.getItem("pop_hint_n") || 0; } catch (e) {}
+  if (n >= 3) return;                                   // บอกวิธีปิด 3 ครั้งแรกพอ
+  try { localStorage.setItem("pop_hint_n", String(n + 1)); } catch (e) {}
+  const h = document.createElement("div"); h.className = "pophint";
+  h.textContent = IS_TOUCH ? T.popHintTouch : T.popHintPc;
+  d.appendChild(h);                                     // อยู่ใน dialog (top layer) ถึงจะมองเห็น
+  requestAnimationFrame(() => h.classList.add("show"));
+  setTimeout(() => { h.classList.remove("show"); setTimeout(() => h.remove(), 400); }, 2800);
+}
+function popOpened(d){
+  popStack.push(d);
+  if (popBackTimer){ clearTimeout(popBackTimer); popBackTimer = null; }     // ปิดแล้วเปิดใหม่ทันที → ใช้ขั้นเดิมต่อ
+  else if (!popEntry){ history.pushState({ pop: 1 }, ""); popEntry = true; }
+  popHint(d);
+}
+function popClosed(d){
+  const i = popStack.indexOf(d); if (i < 0) return;
+  popStack.splice(i, 1);
+  if (popByBack){ popByBack--; if (popStack.length && !popEntry){ history.pushState({ pop: 1 }, ""); popEntry = true; } return; }
+  if (!popStack.length && popEntry && !popBackTimer)
+    popBackTimer = setTimeout(() => { popBackTimer = null; if (!popStack.length && popEntry){ popEntry = false; popSkip++; history.back(); } }, 0);
+}
+let popDownOutside = false;
+for (const d of document.querySelectorAll("dialog")){
+  new MutationObserver(() => { if (d.open && !popStack.includes(d)) popOpened(d); })
+    .observe(d, { attributes: true, attributeFilter: ["open"] });
+  d.addEventListener("close", () => popClosed(d));
+  const outside = e => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+  d.addEventListener("pointerdown", e => { popDownOutside = e.target === d && outside(e); });
+  d.addEventListener("click", e => {                    // คลิกพื้นหลังมืด = ปิด (ต้องกดลงและปล่อยนอกกรอบ · ไม่นับ Enter/Space หรือ .click() ที่ไม่มีพิกัด)
+    const ok = popDownOutside && e.detail > 0 && e.target === d && outside(e) && popStack[popStack.length - 1] === d;
+    popDownOutside = false;
+    if (ok) d.close();
+  });
+}
+addEventListener("popstate", () => {
+  if (popSkip){ popSkip--; return; }
+  if (!popEntry) return;
+  popEntry = false;
+  const d = popStack[popStack.length - 1];
+  if (d){ popByBack++; d.close(); }
+});
+// iOS แบบติดตั้งเป็นแอป (ไม่มีท่าปัดกลับของ Safari) → ปัดจากขอบซ้ายไปขวาเอง
+if (IS_TOUCH && navigator.standalone){
+  let sx = null;
+  addEventListener("touchstart", e => { const t = e.touches[0]; sx = popStack.length && t.clientX < 28 ? [t.clientX, t.clientY] : null; }, { passive: true });
+  addEventListener("touchend", e => {
+    if (!sx) return; const t = e.changedTouches[0];
+    if (t.clientX - sx[0] > 80 && Math.abs(t.clientY - sx[1]) < 60) history.back();
+    sx = null;
+  }, { passive: true });
+}
+// Liquid Glass ทั้งแอป: เปิดเมื่อเครื่องรองรับ backdrop-filter · ความโปร่งใส 0–80% จำไว้ใน localStorage gl_t (ค่าเริ่ม 35%)
+const GLASS_OK = !!(window.CSS && (CSS.supports("backdrop-filter", "blur(1px)") || CSS.supports("-webkit-backdrop-filter", "blur(1px)")));
+function glassT(){ try { const v = localStorage.getItem("gl_t"); return v === null ? 35 : Math.min(80, Math.max(0, +v || 0)); } catch (e) { return 35; } }
+function applyGlass(t){
+  const html = document.documentElement;
+  html.classList.toggle("lg", GLASS_OK && t > 0);
+  html.style.setProperty("--gl", String(1 - t / 100));
+  const out = document.getElementById("glassVal"); if (out) out.textContent = t + "%";
+}
+applyGlass(glassT());
+// หน้าต่าง native (pywebview) โปร่งจริงถึงเดสก์ท็อป → พื้นหลังหน้าโปร่งตามแถบเลื่อนด้วย
+function markNative(){ if (window.pywebview) document.documentElement.classList.add("wv"); }
+markNative(); addEventListener("pywebviewready", markNative);
+
+// Liquid Glass (ลักษณะคล้าย): เว็บ = เครื่อง Apple + Safari 26 ขึ้นไป · แอป = server บอกจากเวอร์ชัน macOS จริง (status.glass)
+(function(){
+  const ua = navigator.userAgent, apple = /Macintosh|iPhone|iPad|iPod/.test(ua);
+  const v = ua.match(/Version\/(\d+)/), safari26 = /Safari\//.test(ua) && !/Chrome|CriOS|FxiOS|Edg/.test(ua) && v && +v[1] >= 26;
+  const css = window.CSS && (CSS.supports("backdrop-filter", "blur(1px)") || CSS.supports("-webkit-backdrop-filter", "blur(1px)"));
+  if (apple && safari26 && css) document.documentElement.classList.add("glass");
+})();
+
+async function openWheel(){
+  if (!wheelDrawn){ window.renderFlavorWheel($("wheelBox"), showFlavor); wheelDrawn = true; }
+  if (!flavorInfo){
+    try{ flavorInfo = await (await fetch("/flavors.json")).json(); }catch{ flavorInfo = {}; }
+  }
+  drawFlavor();
+  $("wheelDialog").showModal();
+}
+$("btnWheel").onclick = openWheel;
+$("btnRoast").onclick = () => { drawRoast(); $("roastDialog").showModal(); };
+
+/** หาเส้นทางของกลิ่นรสในวงล้อ เช่น FRUITY › BERRY › BLUEBERRY (ชื่อซ้ำได้ เอาตัวแรกที่เจอ) */
+function flavorPath(name, nodes = window.FLAVOR_WHEEL, trail = []){
+  for (const n of nodes){
+    const here = [...trail, n];
+    if (n.name === name) return here;
+    const found = n.children && flavorPath(name, n.children, here);
+    if (found) return found;
+  }
+  return null;
+}
+function showFlavor(name){
+  pickedFlavor = name; drawFlavor();
+  if (window.innerWidth <= 640) $("fdetail").scrollIntoView({behavior: "smooth", block: "nearest"});  // มือถือ: คำอธิบายอยู่ใต้วงล้อ
+}
+function drawFlavor(){
+  const box = $("fdetail");
+  if (!pickedFlavor){ box.innerHTML = `<p class="empty">${escapeHtml(T.flavorPick)}</p>`; return; }
+  const path = flavorPath(pickedFlavor) || [{name: pickedFlavor, color: "#999"}];
+  const node = path[path.length - 1];
+  const x = (flavorInfo || {})[pickedFlavor] || {};
+  const en = lang !== "th";                                       // ภาษาอื่นใช้คำอธิบายอังกฤษ
+  const desc = (en ? x.en : x.th) || "", from = (en ? x.from_en : x.from_th) || "";
+  const subs = (node.children || []).map(c => `<button data-flavor="${escapeHtml(c.name)}">${escapeHtml(c.name)}</button>`).join("");
+  box.innerHTML = `
+    <div class="fpath">${path.map(n => escapeHtml(n.name)).join(" › ")}</div>
+    <div class="fname"><span class="fchip" style="background:${node.color}"></span>${escapeHtml(node.name)}</div>
+    ${x.kind ? `<span class="ftag ${x.kind}">${escapeHtml(T.flavorKind[x.kind])}</span>` : ""}
+    <p class="fdesc">${escapeHtml(desc)}</p>
+    ${from ? `<p class="ffrom"><b>${escapeHtml(T.flavorFrom)}</b> ${escapeHtml(from)}</p>` : ""}
+    ${subs ? `<div class="fsubs">${subs}</div>` : ""}
+    <button class="primary" id="flavorAsk">💬 ${escapeHtml(T.flavorAsk)}</button>`;
+  for (const b of box.querySelectorAll("[data-flavor]")) b.onclick = () => showFlavor(b.dataset.flavor);
+  $("flavorAsk").onclick = () => { $("wheelDialog").close(); send(T.askAbout(pickedFlavor)); };
+}
+
+// ---------- ระดับการคั่ว
+function drawRoast(){
+  const bar = $("roastBar"); bar.innerHTML = "";
+  window.ROAST_LEVELS.forEach((lv, i) => {
+    const b = document.createElement("button");
+    if (i === roastIdx) b.className = "on";
+    b.innerHTML = `<div class="swatch" style="background:${lv.arabica}"></div>
+                   <small>${escapeHtml(lv.name.split(" / ")[0])}</small>`;
+    b.title = lv.name;
+    b.onclick = () => { roastIdx = i; drawRoast(); };
+    bar.appendChild(b);
+  });
+
+  const lv = window.ROAST_LEVELS[roastIdx];
+  $("beans").innerHTML = `
+    <div class="beancard">${window.beanSvg(lv.arabica, "arabica", lv.gloss || 0)}<b>${escapeHtml(T.arabica)}</b></div>
+    <div class="beancard">${window.beanSvg(lv.robusta, "robusta", lv.gloss || 0)}<b>${escapeHtml(T.robusta)}</b></div>`;
+  $("beanNote").textContent = T.beanNote;
+
+  const crack = lv.crack === "first" ? T.crackFirst : lv.crack === "second" ? T.crackSecond : T.crackNone;
+  $("roastInfo").innerHTML = `
+    <h3>${escapeHtml(lv.name)}</h3>
+    <dl>
+      <dt>${escapeHtml(T.tempLabel)}</dt><dd>${escapeHtml(lv.temp)}</dd>
+      <dt>${escapeHtml(T.crackLabel)}</dt><dd>${escapeHtml(crack)}</dd>
+      <dt>${escapeHtml(T.menuLabel)}</dt><dd>${escapeHtml(T.roastMenu[roastIdx])}</dd>
+    </dl>
+    <p class="desc">${escapeHtml(T.roastDesc[roastIdx])}</p>`;
+}
+
+// ---------- ภาษา
+// มือถือ/จอแคบ: placeholder สั้นบรรทัดเดียว (ยาวแล้วกล่องพิมพ์สูง 3 บรรทัด · มือถือไม่มี Shift+Enter อยู่แล้ว)
+const NARROW = matchMedia("(max-width:760px)");
+function paintPlaceholder(){ input.placeholder = (IS_TOUCH || NARROW.matches) ? T.placeholderShort : T.placeholder; }
+NARROW.addEventListener("change", () => { paintPlaceholder(); input.dispatchEvent(new Event("input")); });
+function applyLang(){
+  T = window.I18N[lang] || window.I18N.en;
+  document.documentElement.lang = lang;
+  $("btnReset").textContent = T.clear;
+  $("settingsLbl").textContent = T.settings; $("btnSettings").title = T.settings;
+  $("settingsTitle").textContent = T.settings + " ⚙️";
+  $("langLbl").textContent = T.langLabel;
+  $("clearLbl").textContent = T.clearNote;
+  $("btnSend").textContent = T.send;
+  paintPlaceholder();
+  $("hint").textContent = T.hint;
+  $("langSel").title = T.langLabel;
+  $("btnWheel").title = T.navWheel;
+  $("btnRoast").title = T.navRoast;
+  $("testModeLbl").textContent = T.testMode;
+  $("glassLbl").textContent = T.glassLbl;          // เปลี่ยนภาษาขณะเปิดตั้งค่าอยู่ก็เปลี่ยนตาม
+  $("fullAiLbl").textContent = T.fullAi;
+  $("fullAiNote").textContent = T.fullAiNote;
+  $("testModeNote").textContent = T.testModeNote;
+  $("keepHistLbl").textContent = T.histKeep;
+  $("keepHistNote").textContent = T.histNote;
+  $("btnFbExport").textContent = T.fbExport;
+  paintFbCount();
+  $("wheelTitle").textContent = T.wheelTitle;
+  $("wheelSub").textContent = T.wheelSub;
+  $("wheelHint").textContent = T.wheelHint;
+  $("roastTitle").textContent = T.roastTitle;
+  $("roastSub").textContent = T.roastSub;
+  $("keyTitle").textContent = T.keyTitle;
+  $("keyBody").textContent = T.keyBody;
+  $("keyInput").placeholder = T.keyPlaceholder;
+  $("keyCancel").textContent = T.close;
+  $("keySave").textContent = T.save;
+  $("introTitle").textContent = T.introTitle;
+  $("introQuota").textContent = T.introQuota;
+  $("introWhy").textContent = T.introWhy;
+  $("introSwitch").textContent = T.introSwitch;
+  $("introReset").textContent = T.introReset;
+  $("introFree").textContent = T.introFree;
+  $("introQuick").textContent = T.introQuick;
+  $("introOk").textContent = T.introStart;
+  $("dontShow").textContent = T.dontShow;
+  if (!chat.querySelector(".msg")) buildWelcome();
+  drawRoast();
+  if (wheelDrawn) drawFlavor();
+  paintQuota();
+  bqStatic();
+}
+
+function buildLangSelect(){
+  const sel = $("langSel");
+  sel.innerHTML = "";
+  for (const [code, pack] of Object.entries(window.I18N)){
+    const o = document.createElement("option");
+    o.value = code; o.textContent = pack.name;
+    sel.appendChild(o);
+  }
+  sel.value = lang;
+  sel.onchange = async () => {
+    lang = sel.value; store("lang", lang); applyLang();
+    try{
+      await fetch("/api/lang", {method:"POST", headers:{"Content-Type":"application/json"},
+                                body: JSON.stringify({lang})});
+    }catch{}
+    refreshStatus();
+  };
+}
+
+// ---------- ป้ายโควตา + ตัวนับถอยหลัง
+function mmss(sec){
+  sec = Math.max(0, Math.floor(sec));
+  const h = Math.floor(sec/3600), m = Math.floor(sec%3600/60), s = sec%60;
+  const p = n => String(n).padStart(2,"0");
+  return h ? `${h}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`;
+}
+function paintQuota(){
+  const el = $("quota"), txt = $("quotaText");
+  if (!quota){ txt.textContent = "…"; return; }
+  el.classList.remove("warn","out");
+  if (noKey){ el.classList.add("out"); txt.textContent = T.noKey; el.title = T.noKey; return; }
+  if (quota.status === "ok"){
+    txt.textContent = T.quotaLeft(quota.questions_left);
+    el.title = T.quotaTipLeft(quota.questions_left,
+                              quota.models.reduce((a,m)=>a+m.used,0), quota.calls_per_question);
+    if (quota.questions_left <= 2) el.classList.add("warn");
+  } else if (quota.status === "cooldown"){
+    el.classList.add("warn");
+    txt.textContent = `${T.quotaWait} ${mmss(quota.wait_seconds)}`;
+    el.title = T.quotaTipWait;
+  } else {
+    el.classList.add("out");
+    txt.textContent = `${T.quotaOut} · ${mmss(quota.seconds_to_reset)}`;
+    el.title = T.quotaTipOut;
+  }
+}
+function startTicker(){
+  if (tick) clearInterval(tick);
+  tick = setInterval(() => {
+    if (!quota) return;
+    if (quota.wait_seconds > 0) quota.wait_seconds--;
+    if (quota.seconds_to_reset > 0) quota.seconds_to_reset--;
+    if (quota.status === "cooldown" && quota.wait_seconds <= 0) refreshQuota();
+    else paintQuota();
+  }, 1000);
+}
+async function refreshQuota(){
+  try{ quota = await (await fetch("/api/quota")).json(); paintQuota(); }catch{}
+}
+
+// ---------- สถานะ
+async function refreshStatus(){
+  try{
+    const s = await (await fetch("/api/status")).json();
+    if (s.glass) document.documentElement.classList.add("glass");
+    if (s.quota){ quota = s.quota; paintQuota(); }
+    if (typeof s.feedback === "number"){ fbCount = s.feedback; paintFbCount(); }   // เซิร์ฟเวอร์เก่าไม่มี = ซ่อนแถว
+    // ไม่มีคีย์ก็ยังถามคำถามที่ตอบทันทีได้ → ไม่เด้งกล่องคีย์ตอนเปิด รอจนถามเรื่องที่ต้องใช้ AI (need_key)
+    noKey = !s.has_key; paintQuota();
+    if (!s.has_key){ $("status").textContent = T.noKey; return false; }
+    if (s.error){ $("status").textContent = T.problem + s.error; return false; }
+    $("testMode").checked = !!s.test_mode;
+    $("fullAi").checked = !!s.full_ai;
+    $("status").textContent = (s.version ? s.version + " · " : "")
+                            + (s.test_mode ? T.testModeOn : T.kbInfo(s.model, s.chunks, s.mode));
+    return true;
+  }catch{ $("status").textContent = T.noServer; return false; }
+}
+
+// ---------- ข้อความ
+function addMessage(who, html, cls){
+  $("welcome")?.remove();
+  const row = document.createElement("div");
+  row.className = "msg" + (who === "me" ? " me" : "");
+  row.innerHTML = `<div class="avatar">${who === "me" ? "🙂" : "☕"}</div>
+                   <div class="bubble ${cls||""}">${html}</div>`;
+  chat.appendChild(row); scroll();
+  return row.querySelector(".bubble");
+}
+function traceHtml(trace, tm){
+  if (!trace || !trace.length) return "";
+  const items = trace.map(e => `<li><b>${escapeHtml(e.label)}</b> — ${escapeHtml(e.message)}</li>`).join("");
+  return `<details class="trace"><summary>${escapeHtml(T.traceSummary(trace.length))}${tm ? ` <span class="tm">· ${escapeHtml(tm)}</span>` : ""}</summary><ol>${items}</ol></details>`;
+}
+
+// ---------- การ์ดคำตอบ
+// "coffee/brewing.md § Cold Brew" → "brewing › Cold Brew" (ไม่โชว์ชื่อไฟล์/นามสกุลให้ผู้ใช้เห็น)
+const prettySource = l => l.replace(/^[^/]+\//, "").replace(/\.(md|txt) § /, " › ");
+function sourcesHtml(list){
+  if (!list || !list.length) return "";
+  const btns = list.map(l => `<button data-src="${escapeHtml(l)}">${escapeHtml(prettySource(l).replace(/\s*\(.*\)$/, ""))}</button>`).join("");
+  return `<div class="srcs">${escapeHtml(T.sources)} ${btns}</div>`;
+}
+// รูปเมล็ด/เมนู (Wikimedia Commons) โหลดจาก Cloudflare เฉพาะตอนแสดง · ออฟไลน์/โหลดไม่ได้ = ซ่อนรูป เหลือเครดิต
+// ใต้รูปต้องมี ผู้ถ่าย · สัญญาอนุญาต · ลิงก์ต้นฉบับ · บอกว่าย่อขนาด (เงื่อนไขของ CC BY / CC BY-SA)
+function imagesHtml(list){
+  if (!list || !list.length) return "";
+  const figs = list.map(im => {
+    const subj = (lang === "th" ? im.subject_th : im.subject_en) || im.subject_en || "";
+    const lic = im.license_url ? `<a href="${escapeHtml(im.license_url)}" target="_blank" rel="noopener">${escapeHtml(im.license)}</a>` : escapeHtml(im.license);
+    return `<figure class="pic"><a href="${escapeHtml(im.source_page)}" target="_blank" rel="noopener">`
+      + `<img src="${escapeHtml(im.url)}" alt="${escapeHtml(subj)}" loading="lazy" width="${im.width || ""}" height="${im.height || ""}" onerror="this.closest('a').remove()"></a>`
+      + `<figcaption>${escapeHtml(subj)}<br>${escapeHtml(T.photoBy)}: ${escapeHtml(im.credit || "—")} · ${lic} · `
+      + `<a href="${escapeHtml(im.source_page)}" target="_blank" rel="noopener">Wikimedia Commons</a> (${escapeHtml(T.resized)})</figcaption></figure>`;
+  }).join("");
+  return `<div class="pics">${figs}</div>`;
+}
+// รูปที่สงวนลิขสิทธิ์ (World Coffee Research) ไม่ได้เก็บเอง → ลิงก์ให้เปิดดูที่เว็บเจ้าของ
+function photoLinksHtml(list){
+  if (!list || !list.length) return "";
+  return `<div class="srcs">📷 ${escapeHtml(T.morePhotos)} ` + list.map(l =>
+    `<a class="plink" href="${escapeHtml(l.url)}" target="_blank" rel="noopener">${escapeHtml((lang === "th" ? l.name_th : l.name_en).replace(/\s*\(.*\)$/, ""))} · ${escapeHtml(l.site)} ↗</a>`).join("") + `</div>`;
+}
+function actionsHtml(question, data){
+  let h = "";
+  if (data.kind === "local" || data.kind === "calc") h += `<button class="ai" data-ask-ai="${escapeHtml(question)}">🤖 ${escapeHtml(T.askAi)}</button>`;
+  if (data.kind === "cache") h += `<button class="ai" data-ask-ai="${escapeHtml(question)}">🤖 ${escapeHtml(T.askAgain)}</button>`;
+  const bid = brewFor(question, plainAnswer(data));
+  if (bid) h += `<button data-brew="${bid}">${BREW_EMOJI[bid]} ${escapeHtml(brewLabel(bid))}</button>`;
+  const rel = data.card?.related || [];
+  if (rel.length) h += `<span class="lbl">${escapeHtml(T.related)}</span>` + rel.slice(0, 3).map(q => `<button data-ask="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join("");
+  return h ? `<div class="acts">${h}</div>` : "";
+}
+function answerHtml(question, data, tm){
+  const notice = data.notice ? `<div class="notice">⚙︎ ${escapeHtml(data.notice)}</div>` : "";
+  let badge, body;
+  if (data.card){
+    badge = `<span class="badge fast">${escapeHtml(data.kind === "calc" ? T.badgeCalc : T.badgeLocal)}</span>`;
+    // หัวคำตอบแรก (ล็อกแล้ว) บอกผลไปแล้ว → ไม่ต้องซ้ำบรรทัด "⚠️ ไม่แนะนำ" / "✅ แนะนำ" บรรทัดแรกของการ์ด
+    const lines = data.verdict?.locked && /^(✅|👌|⚠️|🚫) \S+/u.test(data.card.lines[0] || "") && data.card.lines[0].length < 30
+      ? data.card.lines.slice(1) : data.card.lines;
+    body = `<p class="cardtitle">${escapeHtml(data.card.title)}</p><ul>${lines.map(l => `<li>${escapeHtml(l)}</li>`).join("")}</ul>`;
+  } else {
+    const cacheLabel = data.how === "seed" ? T.badgeSeed : data.how === "similar" ? T.badgeSimilar : T.badgeCache;
+    const label = data.kind === "cache" ? cacheLabel : data.kind === "test" ? T.badgeTest : T.badgeAi(data.model || "");
+    badge = `<span class="badge${data.kind === "ai" ? "" : " fast"}">${escapeHtml(label)}</span>`;
+    body = (data.how === "similar" && data.asked ? `<p class="note" style="color:var(--muted);margin:0 0 6px">“${escapeHtml(data.asked)}”</p>` : "")
+         + render(data.answer);
+  }
+  return notice + badge + body + imagesHtml(data.images) + photoLinksHtml(data.photo_links) + sourcesHtml(data.card ? data.card.sources : data.sources)
+       + actionsHtml(question, data) + traceHtml(data.trace, tm);
+}
+
+// ---------- ตอบ 2 จังหวะ (ป้ายคำตอบสั้น) — ข้อความ th/en มาจากเซิร์ฟเวอร์ ภาษาอื่นแปลเองจาก stance/fail
+const ICO = {best:"✅", ok:"👌", no:"❌", green:"🚫", yes:"✅", depends:"⚖️", unknown:"❔", check:"🔎"};
+const fmtMs = ms => ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+const hasFields = v => !!(v && v.fields && Object.keys(v.fields).length);
+const serverText = () => lang === "th" || lang === "en";
+function statusOf(v){                                   // ข้อความระหว่างรอ — ตรรกะเดียวกับ verdict.decide
+  if (!v) return T.thinking;
+  if (v.locked) return v.reason ? T.statusExplain : T.statusPair;
+  if (v.type === "closed") return hasFields(v) ? T.statusPair : T.statusCheck;
+  return hasFields(v) ? T.statusPair : T.thinking;
+}
+function waitingHtml(text){
+  return `<div class="thinking"><span class="dot"></span><span class="dot"></span><span class="dot"></span>
+          <span style="margin-left:4px">${escapeHtml(text)}</span></div>`;
+}
+function whyHtml(v){
+  const list = serverText() && v.why && v.why.length ? v.why
+    : (v.fail || []).map(k => k === "conf" ? T.whyFail.conf((+v.conf).toFixed(2), (+v.tau).toFixed(2)) : (T.whyFail[k] || k));
+  return list.length ? `<details class="why"><summary>${escapeHtml(T.whyTitle)}</summary><ul>${list.map(w => `<li>${escapeHtml(w)}</li>`).join("")}</ul></details>` : "";
+}
+// full = จังหวะแรกที่ล็อกแล้ว → โชว์ความมั่นใจ + ป้าย ⚡ · ไม่ full = คำตอบจากจังหวะที่สอง (AI ตรวจจากฐานความรู้)
+function verdictHtml(v, st, full){
+  const f = Object.entries(v.fields || {}).map(([k, x]) => `${k}: ${x}`).join(", ");
+  const data = [f ? `{${f}}` : "", full ? `${T.confLbl} ${(+v.conf).toFixed(2)}` : ""].filter(Boolean).join(" · ");
+  return `<div class="verdict"><div class="vline">${ICO[st] || ""} ${escapeHtml(T.stance[st] || st)}</div>`
+       + (data ? `<div class="vdata">${escapeHtml(data)}</div>` : "")
+       + (full ? `<span class="badge fast">${escapeHtml(T.firstBadge(v.ms ?? "–"))}</span>` : "") + `</div>`;
+}
+function phase1Html(v){
+  if (!v || v.type !== "closed") return waitingHtml(statusOf(v));
+  if (v.locked) return verdictHtml(v, v.stance, true) + waitingHtml(statusOf(v));
+  return `<div class="verdict"><div class="vline">${ICO.check} ${escapeHtml(T.stance.check)}</div></div>`
+       + waitingHtml(statusOf(v)) + whyHtml(v);
+}
+// ฟองคำตอบสุดท้าย: ป้ายคำตอบสั้น (ล็อก = ของเดิม · เช็กก่อน = ผลจาก AI) → แจ้งแก้ตรง ๆ → เนื้อคำตอบ → 👍/👎
+function finalHtml(question, data, v, tm, withFb){
+  v = v || data.verdict;
+  const v2 = data.verdict2;
+  let head = "", note = "";
+  if (v && v.type === "closed"){
+    if (v.locked) head = verdictHtml(v, v.stance, true);
+    else if (v2 && v2.stance && v2.stance !== "check") head = verdictHtml(v, v2.stance, false);
+  }
+  if (v2 && v2.note){
+    const txt = serverText() ? v2.note : T.fixedNote(v2.ai || "?", T.stance[v && v.stance] || "");
+    note = `<div class="notice warn">${escapeHtml(txt)}</div>`;
+  }
+  const hasTrace = !!(data.trace && data.trace.length);
+  let foot = "";
+  if (withFb || (tm && !hasTrace)){
+    const fb = withFb ? fbHtml(question, data, v2 && v2.stance || v && v.stance) : `<div class="fb"></div>`;
+    foot = `<div class="fbrow">${fb}${tm && !hasTrace ? `<span class="tm">${escapeHtml(tm)}</span>` : ""}</div>`;
+  }
+  return head + note + answerHtml(question, data, hasTrace ? tm : "") + foot;
+}
+
+// ---------- 👍/👎 — เก็บในเครื่อง (server: feedback.jsonl) · 👎 = ลบคำตอบนั้นออกจาก cache
+const fbData = new Map();
+let fbSeq = 0, fbCount = null;
+function plainAnswer(data, st){
+  const head = st && T.stance[st] ? `[${T.stance[st]}]\n` : "";
+  return head + (data.card ? [data.card.title, ...data.card.lines].join("\n") : String(data.answer || ""));
+}
+function fbHtml(question, data, st){
+  const id = ++fbSeq;
+  fbData.set(String(id), {question, answer: plainAnswer(data, st), kind: data.kind || ""});
+  return `<div class="fb" data-fbid="${id}"><button data-fb="up" title="${escapeHtml(T.fbUp)}">👍</button>`
+       + `<button data-fb="down" title="${escapeHtml(T.fbDown)}">👎</button></div>`;
+}
+async function sendFeedback(b){
+  const box = b.closest(".fb"), info = fbData.get(box.dataset.fbid);
+  if (!info) return;
+  let vote = b.dataset.fb, note = "";
+  if (vote === "down"){                                   // 👎 เปิดช่องบอกว่าผิดตรงไหนก่อน
+    box.innerHTML = `<input maxlength="1000" placeholder="${escapeHtml(T.fbAsk)}">`
+                  + `<button class="txt" data-fb="downsend">${escapeHtml(T.send)}</button>`;
+    box.querySelector("input").focus();
+    return;
+  }
+  if (vote === "downsend"){ vote = "down"; note = box.querySelector("input").value.trim(); }
+  for (const x of box.querySelectorAll("button,input")) x.disabled = true;
+  try{
+    const r = await (await fetch("/api/feedback", {method:"POST", headers:{"Content-Type":"application/json"},
+                                                   body: JSON.stringify({vote, note, ...info})})).json();
+    if (r.error) throw new Error(r.error);
+    box.textContent = T.fbThanks + (r.dropped ? " · " + T.fbDropped : "");
+    fbData.delete(box.dataset.fbid);
+    if (typeof r.count === "number"){ fbCount = r.count; paintFbCount(); }
+  }catch{
+    for (const x of box.querySelectorAll("button,input")) x.disabled = false;
+    box.title = T.fbFail;
+    if (!box.querySelector(".fberr")) box.insertAdjacentHTML("beforeend", `<span class="fberr">${escapeHtml(T.fbFail)}</span>`);
+  }
+}
+function paintFbCount(){
+  if (fbCount === null) return;
+  $("fbRow").style.display = "";
+  $("fbCountLbl").textContent = T.fbCount(fbCount);
+}
+$("btnFbExport").onclick = async () => {
+  try{
+    const r = await (await fetch("/api/feedback")).json();
+    const url = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], {type: "application/json"}));
+    const a = document.createElement("a");
+    a.href = url; a.download = "coffee-feedback.json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }catch{ $("status").textContent = T.noServer; }
+};
+
+// ---------- ประวัติแชท (เลือกเปิดเอง · ปิดไว้ก่อน) — localStorage ของเบราว์เซอร์นี้เท่านั้น
+const HIST_MAX = 50;
+const histOn = () => load("keepHist") === "1";
+function readHistory(){ try{ const h = JSON.parse(load("history") || "[]"); return Array.isArray(h) ? h : []; }catch{ return []; } }
+function saveHistory(q, data, v){
+  if (!histOn()) return;
+  const {trace, quota: _q, ...keep} = data;               // ไม่เก็บขั้นตอน/โควตา ให้ไฟล์เล็ก
+  const h = readHistory();
+  h.push({q, data: keep, verdict: v || data.verdict || null, at: Date.now()});
+  try{ localStorage.setItem("history", JSON.stringify(h.slice(-HIST_MAX))); }
+  catch{ try{ localStorage.setItem("history", JSON.stringify(h.slice(-10))); }catch{} }   // พื้นที่เต็ม → เก็บแค่ 10 อันล่าสุด
+}
+function restoreHistory(){
+  const h = histOn() ? readHistory() : [];
+  if (!h.length) return;
+  $("welcome")?.remove();
+  const div = document.createElement("div");
+  div.className = "histdiv"; div.textContent = T.histDivider;
+  chat.appendChild(div);
+  for (const x of h){
+    try{
+      addMessage("me", render(x.q));
+      addMessage("bot", finalHtml(x.q, x.data || {}, x.verdict, "", false));
+    }catch{}
+  }
+  scroll();
+}
+$("keepHist").onchange = () => {
+  const on = $("keepHist").checked;
+  store("keepHist", on ? "1" : undefined);
+  if (!on) store("history", undefined);                   // ปิด = ลบประวัติที่เก็บไว้ทันที
+};
+
+chat.addEventListener("keydown", e => {                   // Enter ในช่อง 👎 = ส่ง
+  if (e.key === "Enter" && e.target.matches(".fb input")){ e.preventDefault(); e.target.closest(".fb").querySelector("[data-fb]")?.click(); }
+});
+chat.addEventListener("click", async e => {
+  const b = e.target.closest("button");
+  if (b && b.dataset.fb){ sendFeedback(b); return; }      // feedback กดได้แม้กำลังรอคำตอบอื่น
+  if (b && b.dataset.brew){ openBrew(b.dataset.brew); return; }
+  if (!b || busy) return;
+  if (b.dataset.askAi !== undefined) send(b.dataset.askAi, {forceAi: true});
+  else if (b.dataset.ask !== undefined) send(b.dataset.ask);
+  else if (b.dataset.src !== undefined) openSource(b.dataset.src);
+});
+async function openSource(label){
+  $("srcTitle").textContent = T.srcTitle;
+  $("srcLabel").textContent = prettySource(label);
+  $("srcText").textContent = "…";
+  if (!$("srcDialog").open) $("srcDialog").showModal();
+  try{
+    const r = await (await fetch("/api/source?label=" + encodeURIComponent(label))).json();
+    $("srcText").textContent = r.text || r.error || "";
+  }catch{ $("srcText").textContent = T.noServer; }
+}
+
+async function send(text, opts = {}){
+  if (busy) return;
+  text = (text ?? input.value).trim();
+  if (!text) return;
+  input.value = ""; autosize();
+  addMessage("me", render(text));
+
+  busy = true; $("btnSend").disabled = true;
+  const t0 = performance.now();
+  let v = null, ttv = null;
+  const bubble = addMessage("bot", waitingHtml(T.thinking));
+  // จังหวะแรก: /api/verdict ตอบในไม่กี่ ms (ไม่ใช้ AI) → โชว์คำตอบสั้นทันที · เซิร์ฟเวอร์เก่าไม่มี = ข้ามไปแบบเดิม
+  try{
+    const r = await fetch("/api/verdict", {method:"POST", headers:{"Content-Type":"application/json"},
+                                           body: JSON.stringify({message:text})});
+    if (r.ok){ const j = await r.json(); if (j && j.type) v = j; }
+  }catch{}
+  if (v){ bubble.innerHTML = phase1Html(v); ttv = performance.now() - t0; scroll(); }
+  try{
+    const res = await fetch("/api/chat", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({message:text, lang, force_ai: !!opts.forceAi}),
+    });
+    const data = await res.json();
+    if (data.quota){ quota = data.quota; paintQuota(); }
+    if (data.error){
+      bubble.className = "bubble error";
+      bubble.innerHTML = render(data.error) + traceHtml(data.trace);
+      if (data.need_key) openKeyDialog(data.error);
+    } else {
+      const ttc = performance.now() - t0;
+      const tm = `TTV ${fmtMs(ttv ?? ttc)} · TTC ${fmtMs(ttc)}`;
+      bubble.className = "bubble";
+      bubble.innerHTML = finalHtml(text, data, v, tm, true);
+      saveHistory(text, data, v);
+      if (MOKA_RE.test(text)) openBrew("moka");           // ถามเรื่อง Moka pot → โมเดล 3D ลอยขึ้นหน้าแชทเอง (เครื่องอื่นขึ้นเป็นปุ่มเท่านั้น)
+      if (data.model) refreshStatus();
+    }
+  }catch{
+    bubble.className = "bubble error";
+    bubble.innerHTML = render(T.noServer);
+  }finally{
+    busy = false; $("btnSend").disabled = false; scroll(); input.focus();
+  }
+}
+
+// ---------- กล่องใส่คีย์
+function openKeyDialog(note){
+  if (GLASS_OK){
+    $("glassRow").hidden = false;
+    $("glassLbl").textContent = T.glassLbl;
+    $("glassRange").value = glassT(); applyGlass(glassT());
+  }
+  $("keyNote").textContent = note || "";
+  $("keyNote").className = "note" + (note ? " err" : "");
+  if (!$("keyDialog").open) $("keyDialog").showModal();
+  if (note) $("keyInput").focus();                       // เปิดเพราะต้องใส่คีย์ → โฟกัสช่องคีย์เลย
+}
+$("glassRange").addEventListener("input", (e) => {
+  const t = +e.target.value; applyGlass(t);
+  try { localStorage.setItem("gl_t", String(t)); } catch (err) {}
+});
+$("btnSettings").onclick = () => { refreshStatus(); openKeyDialog(""); };
+$("fullAi").onchange = async () => {
+  const on = $("fullAi").checked;
+  store("fullAi", on ? "1" : undefined);
+  try{ await fetch("/api/fullai", {method:"POST", headers:{"Content-Type":"application/json"},
+                                   body: JSON.stringify({on})}); }catch{}
+};
+$("testMode").onchange = async () => {
+  const on = $("testMode").checked;
+  store("testMode", on ? "1" : undefined);
+  try{ await fetch("/api/testmode", {method:"POST", headers:{"Content-Type":"application/json"},
+                                     body: JSON.stringify({on})}); }catch{}
+  refreshStatus();
+};
+$("keyCancel").onclick = () => $("keyDialog").close();
+$("keySave").onclick = async () => {
+  const key = $("keyInput").value.trim();
+  if (!key){ $("keyNote").textContent = T.keyEmpty; $("keyNote").className = "note err"; return; }
+  $("keySave").disabled = true;
+  try{
+    const r = await (await fetch("/api/key", {method:"POST", headers:{"Content-Type":"application/json"},
+                                              body: JSON.stringify({key})})).json();
+    if (r.error){ $("keyNote").textContent = r.error; $("keyNote").className = "note err"; }
+    else {
+      $("keyNote").textContent = T.keySaved; $("keyNote").className = "note ok";
+      $("keyInput").value = "";
+      await refreshStatus();
+      setTimeout(() => $("keyDialog").close(), 600);
+    }
+  } finally { $("keySave").disabled = false; }
+};
+
+// ---------- popup ครั้งแรก
+function showIntro(){
+  const models = quota ? quota.models.length : 4;
+  const limit = quota && quota.models.length ? quota.models[0].limit : 20;
+  const left = quota ? quota.questions_left : "-";
+  $("introLimit").innerHTML = T.introLimit(left, models, limit);
+  $("introDialog").showModal();
+}
+$("introOk").onclick = () => {
+  if ($("introSkip").checked) store("introSeen", "1");
+  $("introDialog").close();
+  input.focus();
+};
+
+$("btnReset").onclick = async () => {
+  if (busy) return;
+  $("keyDialog").close();
+  await fetch("/api/reset", {method:"POST"});
+  store("history", undefined);                            // ล้างแชท = ลบประวัติที่เก็บไว้ด้วย (ตัวเลือกเปิด/ปิดยังคงเดิม)
+  chat.innerHTML = ""; showAllChips = false; buildWelcome(); refreshQuota();
+};
+
+// ---------- กล่องพิมพ์
+function autosize(){
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 160) + "px";
+}
+input.addEventListener("input", autosize);
+input.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); send(); }
+});
+$("btnSend").onclick = () => send();
+
+function buildWelcome(){
+  chat.innerHTML = "";
+  const div = document.createElement("div");
+  div.className = "welcome"; div.id = "welcome";
+  div.innerHTML = `<div style="font-size:44px">☕</div>
+    <h1>${escapeHtml(T.welcomeTitle)}</h1>
+    <p>${escapeHtml(T.welcomeSub)}</p><div class="chips"></div>`;
+  chat.appendChild(div);
+  const chips = div.querySelector(".chips");
+  const list = showAllChips ? T.suggestions : T.suggestions.slice(0, CHIPS_SHOWN);
+  list.forEach(q => {
+    const b = document.createElement("button");
+    b.className = "chip"; b.textContent = q;
+    b.onclick = () => send(q);
+    chips.appendChild(b);
+  });
+  if (!showAllChips && T.suggestions.length > CHIPS_SHOWN){
+    const more = document.createElement("button");
+    more.className = "morechips";
+    more.textContent = `+ ${T.suggestions.length - CHIPS_SHOWN}`;
+    more.onclick = () => { showAllChips = true; buildWelcome(); };
+    div.appendChild(more);
+  }
+}
+
+// ---------- v9 Barista: คิวบาริสต้า (ตรรกะอยู่ใน barista.js · ที่นี่เป็นหน้าจอล้วน ๆ)
+const BD = window.BARISTA_DATA, BA = window.Barista, E = escapeHtml;
+let BQ = null;
+if (BA && BD){
+  let st = null;
+  try{ st = window.localStorage; st.getItem("cea.barista.queue"); }catch{ st = null; }   // เข้าถึงไม่ได้ = ใช้หน่วยความจำ (คิวหายเมื่อปิดหน้า)
+  try{ BQ = BA.create({data: BD, store: st || undefined, now: Date.now}); }catch{ BQ = null; }
+}
+const bqById = {};
+const bqMenusAll = () => BQ && BQ.menus ? BQ.menus() : (BD ? BD.menus : []);
+const bqCustom = () => BQ && BQ.customMenus ? BQ.customMenus() : [];
+function bqSync(){ for (const k in bqById) delete bqById[k]; for (const m of bqMenusAll()) bqById[m.id] = m; }
+bqSync();
+// เมนูที่ถูกลบไปแล้ว: ใช้ชื่อ (label) ที่เก็บไว้ในรายการตอนสั่ง
+function bqLabelOf(it){
+  const lb = it && it.label;
+  if (lb && typeof lb === "object") return {th: String(lb.th || lb.en || ""), en: String(lb.en || lb.th || "")};
+  if (typeof lb === "string" && lb) return {th: lb, en: lb};
+  return null;
+}
+const bqMenuOf = it => {
+  if (bqById[it.menu_id]) return bqById[it.menu_id];
+  const lb = bqLabelOf(it), nm = lb ? (lang === "th" ? lb.th || lb.en : lb.en || lb.th) : "";
+  return {id: it.menu_id, th: lb ? lb.th || nm : String(it.menu_id), en: lb ? lb.en || nm : String(it.menu_id), temp: "both", mix: [], recipe_th: "", recipe_en: "", gone: true};
+};
+const bqDefSweet = () => (BQ && BQ.settings().default_sweet) || "none";
+const bqName = m => lang === "th" ? m.th : m.en;
+let bqGroup = "classic", bqDraft = [], bqEditId = null, bqEdit = {items: [], note: ""};
+let photoMode = "drink";
+let bqTick1 = null, bqTick15 = null, bqPrevRem = null, bqAudio = null, bqLastText = "", bqAi = null, photoBusy = false, photoTarget = "chat";
+const bqRecipeOpen = new Set();
+let bqRemOpen = false, bqToastTimer = null, bqSetTimer = null;
+const bqIsOpen = () => $("baristaDialog").open;
+
+function bqMsg(html){ $("bqMsg").innerHTML = html || ""; }
+function bqMsgText(text, cls){ bqMsg(`<p class="bq-msg ${cls || ""}">${E(text)}</p>`); }
+const bqHasMilk = m => !!(m && Array.isArray(m.mix) && m.mix.includes("milk"));
+const bqSame = (a, b) => ["menu_id", "temp", "sweet", "milk", "note"].every(k => (a[k] ?? null) === (b[k] ?? null));
+function bqPush(list, d){
+  d = {...d, sweet: d.sweet ?? bqDefSweet()};
+  const x = list.find(y => bqSame(y, d));
+  if (x) x.qty = Math.min(20, x.qty + d.qty);
+  else {
+    const n = {menu_id: d.menu_id, qty: Math.min(20, Math.max(1, d.qty | 0)), temp: d.temp ?? null, sweet: d.sweet, milk: d.milk ?? null, note: d.note || ""};
+    if (d.label && typeof d.label === "object") n.label = d.label;       // ชื่อ ณ ตอนสั่ง: worker-A เติมให้ตอน Queue.add
+    list.push(n);
+  }
+}
+function bqNoteText(note){                                   // โน้ตที่รู้จัก (ปั่น/+คาราเมล…) แปลตามภาษา · ไม่รู้จัก = ข้อความเดิม
+  const map = (BA && BA.NOTE_KEYS) || {};
+  return String(note || "").split(", ").map(tok => {
+    const sg = /^น้ำตาล\s*(\d+(?:\.\d+)?)$/.exec(tok);
+    if (sg && T.bqNoteSugar) return T.bqNoteSugar(sg[1]);
+    const k = map[tok] || map[tok.replace(/^\+/, "")];
+    return k && T.bqNoteTok && T.bqNoteTok[k] ? T.bqNoteTok[k] : tok;
+  }).join(", ");
+}
+function bqItemDesc(it){
+  const parts = [], m = bqMenuOf(it);
+  if (it.temp && m && (m.temp === "both" || it.temp !== m.temp)) parts.push(it.temp === "hot" ? T.bqHot : T.bqIced);
+  const sw = it.sweet || "none";
+  if (T.bqSweet[sw]) parts.push(T.bqSweet[sw]);
+  if (it.milk && T.bqMilk[it.milk]) parts.push(T.bqMilk[it.milk]);
+  return parts.join(" · ");
+}
+
+// ----- ตะกร้าร่าง / ฟอร์มแก้ออร์เดอร์ (ใช้ตัวเรนเดอร์เดียวกัน)
+function bqOpts(map, cur, blank){
+  return `<option value="">${E(blank)}</option>` + Object.entries(map).map(([k, v]) => `<option value="${E(k)}"${cur === k ? " selected" : ""}>${E(v)}</option>`).join("");
+}
+function bqLineHtml(d, i, sc){
+  const m = bqMenuOf(d); if (!m) return "";
+  const a = `data-sc="${sc}" data-di="${i}"`;
+  return `<div class="bq-line"><span class="nm">${E(bqName(m))}</span>
+    <span class="bq-qty"><button ${a} data-bq="dminus" aria-label="−">−</button><b>${d.qty}</b><button ${a} data-bq="dplus" aria-label="+">+</button></span>
+    ${m.temp === "both" || d.temp ? `<select ${a} data-f="temp" aria-label="${E(T.bqHot)}/${E(T.bqIced)}">${bqOpts({hot: T.bqHot, iced: T.bqIced}, d.temp, "—")}</select>` : ""}
+    <select ${a} data-f="sweet" aria-label="${E(T.bqSweetLbl)}">${bqOpts(T.bqSweet, d.sweet || "none", T.bqSweetLbl)}</select>
+    ${bqHasMilk(m) || d.milk ? `<select ${a} data-f="milk" aria-label="${E(T.bqMilkLbl)}">${bqOpts(T.bqMilk, d.milk, T.bqMilkLbl)}</select>` : ""}
+    <button ${a} data-bq="ddel" title="${E(T.bqRemove)}" aria-label="${E(T.bqRemove)}">✕</button>
+    ${d.note ? `<span class="bq-small" style="flex-basis:100%; margin:0">📝 ${E(bqNoteText(d.note))}</span>` : ""}</div>`;
+}
+function bqRenderBasket(){
+  const n = bqDraft.reduce((s, d) => s + d.qty, 0);
+  $("bqBasket").innerHTML = bqDraft.length
+    ? bqDraft.map((d, i) => bqLineHtml(d, i, "draft")).join("") + `<div class="bq-row" style="margin-top:8px"><button class="primary" data-bq="send">${E(T.bqSendQ(n))}</button><button data-bq="clearbasket">${E(T.bqClearBasket)}</button></div>`
+    : `<p class="bq-small">${E(T.bqBasketEmpty)}</p>`;
+}
+function bqRenderEdit(){
+  $("bqEditBody").innerHTML = bqEdit.items.map((d, i) => bqLineHtml(d, i, "edit")).join("")
+    + `<div class="bq-row" style="margin-top:10px"><input type="text" id="bqEditNote" maxlength="200" placeholder="${E(T.bqNoteLbl)}" value="${E(bqEdit.note)}" style="width:100%"></div>`;
+}
+const bqScope = sc => sc === "edit" ? bqEdit.items : bqDraft;
+const bqRerender = sc => sc === "edit" ? bqRenderEdit() : bqRenderBasket();
+
+// ----- ปุ่มเมนู
+function bqRenderTabs(){
+  const groups = ["classic", "brew", "fancy", "niche"];
+  if (bqMenusAll().some(m => m.group === "tea")) groups.push("tea");
+  if (bqCustom().length) groups.push("custom");
+  else if (bqGroup === "custom") bqGroup = "classic";
+  $("bqTabs").innerHTML = groups.map(g =>
+    `<button data-bq="tab" data-g="${g}" class="${g === bqGroup ? "on" : ""}">${E(g === "custom" ? T.bqGroupCustom : g === "tea" ? T.bqGroupTea : T.bqGroups[g])}</button>`).join("");
+}
+function bqRenderMenus(){
+  const q = $("bqSearch").value.trim().toLowerCase();
+  const list = bqMenusAll().filter(m => q
+    ? (m.th + " " + m.en + " " + (m.aliases || []).join(" ")).toLowerCase().includes(q)
+    : m.group === bqGroup);
+  $("bqMenus").innerHTML = list.map(m => {
+    const b = `<button data-bq="menu" data-mid="${E(m.id)}">${E(bqName(m))}${lang === "th" && m.en && m.en !== m.th ? `<small>${E(m.en)}</small>` : ""}</button>`;
+    return m.group === "custom"
+      ? `<div class="bq-cm">${b}<div class="acts"><button data-bq="mkedit" data-mid="${E(m.id)}" title="${E(T.bqMkEdit)}" aria-label="${E(T.bqMkEdit)}">✎</button><button data-bq="mkdel" data-mid="${E(m.id)}" title="${E(T.bqMkDelete)}" aria-label="${E(T.bqMkDelete)}">🗑</button></div></div>`
+      : b;
+  }).join("");
+}
+
+// ----- เตือน
+function bqRemKey(r){ return [r.kind, r.id, r.itemIdx, r.cupIdx, r.restock_id].join("|"); }
+function bqBeep(){
+  try{
+    bqAudio = bqAudio || new (window.AudioContext || window.webkitAudioContext)();
+    const o = bqAudio.createOscillator(), g = bqAudio.createGain();
+    o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(bqAudio.destination);
+    o.start(); o.stop(bqAudio.currentTime + 0.18);
+  }catch{}
+}
+function bqCheckReminders(rem){                            // เสียงเฉพาะเตือนใหม่ (ครั้งแรกที่เปิดแอปไม่ดัง)
+  const keys = new Set(rem.map(bqRemKey));
+  if (bqPrevRem && BQ.settings().sound && rem.some(r => !bqPrevRem.has(bqRemKey(r)))) bqBeep();
+  bqPrevRem = keys;
+}
+function bqBadgeUpdate(){
+  if (!BQ) return;
+  const rem = BQ.reminders();
+  bqCheckReminders(rem);
+  const b = $("bqBadge");
+  b.hidden = bqIsOpen() || !rem.length;
+  b.textContent = rem.length;
+  $("btnBarista").title = T.bqNav + (rem.length ? " · " + T.bqBadge(rem.length) : "");
+  $("btnBarista").dataset.tip = $("btnBarista").title;
+}
+function bqRenderRemind(list, rem){
+  const info = {};
+  for (const o of list) info[o.id] = o;
+  const rs = BQ.settings().restock, now = Date.now();
+  const rest = rem.filter(r => r.kind === "restock");
+  const slots = Math.max(0, 3 - rest.length);              // เตือนของแอปคงโชว์เสมอ ไม่ถูกบังด้วยเตือนคิว
+  let others = 0;
+  const narrow = window.matchMedia && window.matchMedia("(max-width:600px)").matches;
+  let shown = bqRemOpen ? rem : rem.filter(r => r.kind === "restock" || ++others <= slots), sumHtml = "";
+  if (narrow && !bqRemOpen){                               // จอแคบ: ≤ 2 บรรทัด · เกินเวลา+เติมของก่อน · late/soon รวมเป็นบรรทัดเดียว
+    const pri = k => k === "overdue" ? 0 : k === "restock" ? 1 : k === "cup-over" ? 2 : 3;
+    const must = rem.filter(r => pri(r.kind) < 3).sort((a, b) => pri(a.kind) - pri(b.kind)), soft = rem.filter(r => pri(r.kind) === 3);
+    const nSoft = new Set(soft.map(r => r.id)).size;
+    shown = must.slice(0, soft.length ? 1 : 2);
+    if (nSoft) sumHtml = `<div class="late">${E(T.bqRemLateSum(nSoft))}</div>`;
+    else shown = must.slice(0, 2);
+    if (soft.length) shown = shown.slice(0, 1);
+  }
+  const hidden = rem.length - shown.length - (sumHtml ? rem.filter(r => r.kind === "late" || r.kind === "soon").length : 0);
+  const html = shown.map(r => {
+    if (r.kind === "restock"){
+      const x = rs.find(y => y.id === r.restock_id);
+      return `<div class="restock"><span>${E(T.bqRemind.restock(x ? x.label : ""))}</span><button data-bq="rsdone" data-rid="${E(r.restock_id)}">${E(T.bqRestockDone)}</button></div>`;
+    }
+    const o = info[r.id]; if (!o) return "";
+    const mins = Math.floor(Math.max(0, now - o.created) / 60000);
+    if (r.kind === "cup-over"){
+      const it = o.items[r.itemIdx], m = it && bqMenuOf(it);
+      return `<div class="cup-over">${E(T.bqRemind.cupOver(o.no, m ? bqName(m) : ""))}</div>`;
+    }
+    if (r.kind === "overdue") return `<div class="overdue">${E(T.bqRemind.overdue(o.no, mins))}</div>`;
+    if (r.kind === "late") return `<div class="late">${E(T.bqRemind.late(o.no, mmss(o.eta_s)))}</div>`;
+    return `<div class="soon">${E(T.bqRemind.soon(o.no))}</div>`;
+  }).join("");
+  const toggle = hidden > 0 ? `<div class="more"><button data-bq="remtoggle">${E(T.bqMore(hidden))}</button></div>`
+    : bqRemOpen && (rem.length > 3 || narrow) ? `<div class="more"><button data-bq="remtoggle">${E(T.bqLess)}</button></div>` : "";
+  $("bqRemind").innerHTML = html + sumHtml + toggle;
+}
+
+// ----- คิว
+function bqCupLabel(st, c){
+  if (st.level === "idle") return `▶ ${c + 1}`;
+  if (st.level === "done") return `✓ ${c + 1} · ${mmss(st.elapsed_s)} ↩︎`;
+  return `⏱ ${c + 1} · ${mmss(st.elapsed_s)}`;
+}
+function bqCupTitle(st, m){
+  const base = `${bqName(m)} · ${T.bqPrepAbout} ${mmss(st.target_s)}`;
+  return base + " · " + (st.level === "idle" ? T.bqCupStart : st.level === "done" ? T.bqCupUndo : T.bqCupStop);
+}
+function bqSteps(m){
+  const st = m.group === "custom" ? (lang === "th" ? m.steps_th : m.steps_en) || m.steps_th || m.steps_en : "";
+  return st ? `<br>${E(T.bqMkSteps)}: ${E(st)}` : "";
+}
+function bqRenderQueue(){
+  bqSync();
+  const list = BQ.list(), rem = BQ.reminders();
+  bqCheckReminders(rem);
+  bqRenderRemind(list, rem);
+  $("bqQueue").innerHTML = list.length ? list.map((o, idx) => {
+    const over = !!o.overdue, code = o.reason.code;
+    const cls = over ? "overdue" : code === "pinned" ? "pinned" : code === "late" || code === "soon" ? "soon" : "";
+    const rl = [];                                           // บรรทัดเหตุผลลำดับ (ไม่ซ้ำเวลารอในหัวการ์ด ยกเว้นตอนเกินเวลาจริง)
+    if (over) rl.push(`<div class="bq-reason over">${E(T.bqReason.overdue(o.reason.minutes))}</div>`);
+    if (o.pin != null) rl.push(`<div class="bq-reason pin">${E(T.bqReason.pinned())}</div>`);
+    else if (!over && (code === "late" || code === "soon")) rl.push(`<div class="bq-reason warn">${E(T.bqReason[code](mmss(o.eta_s)))}</div>`);
+    const items = o.items.map((it, ii) => {
+      const m = bqMenuOf(it); if (!m) return "";
+      const rk = o.id + "|" + ii, open = bqRecipeOpen.has(rk);
+      const cups = it.cups.map((_, ci) => {
+        const st = BQ.cupState(o.id, ii, ci);
+        return `<button class="bq-cup lv-${st.level}" data-bq="cup" data-cup="${E(o.id)}|${ii}|${ci}" title="${E(bqCupTitle(st, m))}">${E(bqCupLabel(st, ci))}</button>`;
+      }).join("");
+      const d = bqItemDesc(it);
+      return `<div class="bq-item"><div class="t">${it.qty}× ${E(bqName(m))}${d ? ` <em>${E(d)}</em>` : ""}
+        ${m.batch ? `<span class="badge" style="margin:0 0 0 4px">🫙 ${E(T.bqBatch)}</span>` : ""}
+        <button data-bq="recipe" data-rk="${E(rk)}" title="${E(T.bqRecipe)}" style="min-height:36px; padding:2px 9px; float:right">📖</button></div>
+        ${it.note ? `<div class="bq-small" style="margin:2px 0 0">📝 ${E(bqNoteText(it.note))}</div>` : ""}
+        ${open ? (m.gone
+          ? `<div class="bq-recipe"><b>${E(bqName(m))}</b> — ${E(T.bqMkGone)}</div>`
+          : `<div class="bq-recipe"><b>${E(T.bqRecipeLbl)}</b> (${E(T.bqPrepAbout)} ${mmss(BQ.prep(m.id))}${bqLearnedTxt(m.id) ? " · " + E(bqLearnedTxt(m.id)) : ""}): ${E(lang === "th" ? m.recipe_th : m.recipe_en)}${bqSteps(m)}</div>`) : ""}
+        <div class="bq-cups">${cups}</div></div>`;
+    }).join("");
+    const a = `data-oid="${E(o.id)}"`;
+    return `<div class="bq-card ${cls}" ${a}>
+      <div class="bq-head"><span class="no">#${o.no}</span>
+        <span class="meta">${E(T.bqWaited)} <span data-wait="${o.created}">${mmss((Date.now() - o.created) / 1000)}</span> · ${E(T.bqEta)} ~${mmss(o.eta_s)}</span></div>
+      ${rl.join("")}
+      ${o.note ? `<div class="bq-small">📝 ${E(o.note)}</div>` : ""}
+      ${items}
+      <div class="bq-acts">
+        <button ${a} data-bq="up" title="${E(T.bqUp)}" ${idx === 0 ? "disabled" : ""}>↑</button>
+        <button ${a} data-bq="down" title="${E(T.bqDown)}" ${idx === list.length - 1 ? "disabled" : ""}>↓</button>
+        ${o.pin != null ? `<button ${a} data-bq="unpin" title="${E(T.bqUnpin)}">📌</button>` : ""}
+        <button ${a} data-bq="edit" title="${E(T.bqEdit)}">✎</button>
+        <button ${a} data-bq="cancel" title="${E(T.bqCancelOrder)}">✕</button>
+        <span class="spacer"></span>
+        <button class="primary" ${a} data-bq="done">✓ ${E(T.bqDone)}</button>
+      </div></div>`;
+  }).join("") : `<div class="bq-box"><p class="bq-small" style="margin:0">${E(T.bqQueueEmpty)}</p></div>`;
+  const h = BQ.history();
+  $("bqHist").textContent = T.bqHistory(h.done_today, h.cancelled_today, Math.round(h.avg_wait_s / 60));
+}
+function bqTickTimers(){                                     // ทุก 1 วินาที: อัปเดตแค่ข้อความเวลา/สีแก้ว
+  const now = Date.now();
+  for (const el of document.querySelectorAll("#bqQueue [data-wait]")) el.textContent = mmss((now - Number(el.dataset.wait)) / 1000);
+  for (const el of document.querySelectorAll("#bqQueue [data-cup]")){
+    const p = el.dataset.cup.split("|"), st = BQ.cupState(p[0], +p[1], +p[2]);
+    if (!st) continue;
+    el.className = "bq-cup lv-" + st.level;
+    el.textContent = bqCupLabel(st, +p[2]);
+  }
+}
+
+// ----- ตั้งค่า
+function bqRenderSettings(){
+  const S = BQ.settings();
+  const ov = Object.entries(S.prep_override || {}).filter(([id]) => bqById[id]);
+  $("bqSettingsBody").innerHTML = `
+    <div class="bq-setrow" style="margin-top:6px"><label for="bqSla">${E(T.bqSla)}</label><input type="number" id="bqSla" min="1" max="180" value="${Math.round(S.sla_s / 60)}"></div>
+    <div class="bq-setrow"><label for="bqDefSweet">${E(T.bqDefSweet)}</label><select id="bqDefSweet">${Object.entries(T.bqSweet).map(([k, v]) => `<option value="${E(k)}"${(S.default_sweet || "none") === k ? " selected" : ""}>${E(v)}</option>`).join("")}</select></div>
+    <label class="chk" style="color:var(--text); font-size:13.5px; min-height:44px"><input type="checkbox" id="bqSound"${S.sound ? " checked" : ""}><span>${E(T.bqSound)}</span></label>
+    <label class="chk" style="color:var(--text); font-size:13.5px; min-height:44px"><input type="checkbox" id="bqLearn"${S.learn_prep !== false ? " checked" : ""}><span>${E(T.bqLearn)}</span></label>
+    <h3 style="margin:10px 0 2px">${E(T.bqPrepTitle)}</h3>
+    <p class="bq-small" style="margin:0 0 8px">${E(T.bqPrepNote)}</p>
+    <div class="bq-setrow"><select id="bqPrepMenu" style="max-width:100%">${bqMenusAll().map(m => `<option value="${E(m.id)}">${E(bqName(m))}</option>`).join("")}</select>
+      <input type="number" id="bqPrepVal" min="5" max="3600"><span class="bq-small" id="bqPrepNow"></span>
+      <button data-bq="prepset">${E(T.bqPrepSet)}</button></div>
+    <div class="bq-row">${ov.map(([id, s]) => `<button data-bq="prepdel" data-mid="${E(id)}" title="${E(T.bqPrepReset)}">${E(bqName(bqById[id]))} ~${s} ${E(T.bqUnit.sec)} ✕</button>`).join("")}</div>
+    <h3 style="margin:14px 0 6px">${E(T.bqRestock)}</h3>
+    ${S.restock.map(r => `<div class="bq-rs"><span>${E(r.label)} · ${E(T.bqEvery)} ${r.every_min}</span>
+      <button data-bq="rsdone" data-rid="${E(r.id)}">${E(T.bqRestockDone)}</button><button data-bq="rsdel" data-rid="${E(r.id)}" title="${E(T.bqRemove)}">✕</button></div>`).join("")}
+    <div class="bq-row" style="margin-top:6px"><input type="text" id="bqRsLabel" maxlength="60" placeholder="${E(T.bqRestockPh)}">
+      <input type="number" id="bqRsEvery" min="1" max="1440" value="60" style="width:90px" title="${E(T.bqEvery)}"><button data-bq="rsadd">${E(T.bqRestockAdd)}</button></div>
+    <div class="bq-row" style="margin-top:14px"><button data-bq="export">${E(T.bqExport)}</button><button data-bq="import">${E(T.bqImport)}</button><button data-bq="clear" style="color:var(--err)">${E(T.bqClear)}</button></div>
+    <div id="bqSetMsg"></div>
+    <p class="bq-small">${E(T.bqLocal)}</p>`;
+  bqPrepShow();
+}
+function bqLearnedTxt(id){ const l = BQ.learnedPrep && BQ.learnedPrep(id); return l ? T.bqLearned(l.n) : ""; }
+function bqPrepShow(){
+  const sel = $("bqPrepMenu"); if (!sel) return;
+  const s = BQ.prep(sel.value);
+  $("bqPrepVal").value = s; $("bqPrepNow").textContent = T.bqPrepNow(s) + (bqLearnedTxt(sel.value) ? " · " + bqLearnedTxt(sel.value) : "");
+}
+function bqSetMsg(text, cls){
+  const el = $("bqSetMsg"); if (!el) return;
+  el.innerHTML = `<p class="bq-msg ${cls || "ok"}" role="status">${E(text)}</p>`;
+  clearTimeout(bqSetTimer); bqSetTimer = setTimeout(() => { const e2 = $("bqSetMsg"); if (e2) e2.innerHTML = ""; }, 3000);
+}
+// บันทึกไม่ได้ (พื้นที่เบราว์เซอร์เต็ม) → เตือนแดง ไม่บอกว่าสำเร็จ
+function bqStoreFail(){
+  const bad = !!(BQ && BQ.lastError === "storage");
+  $("bqWarn").textContent = bad ? T.bqStorageFull : "";
+  return bad;
+}
+function bqToast(html){
+  clearTimeout(bqToastTimer); $("bqToast").innerHTML = html ? `<div>${html}</div>` : "";
+  if (html) bqToastTimer = setTimeout(() => { $("bqToast").innerHTML = ""; }, 6000);
+}
+
+// ----- เพิ่มออร์เดอร์จากข้อความ
+function bqAiHtml(){
+  return `<button data-bq="ai">${E(T.bqAiBtn)}</button><p class="bq-small">${E(T.bqAiPrivacy)}</p>`;
+}
+function bqAddText(){
+  const text = $("bqText").value.trim();
+  if (!text) return;
+  bqLastText = text; bqAi = null;
+  const r = BA.parseOrder(text, bqMenusAll(), {defaultSweet: bqDefSweet()});
+  $("bqText").value = "";
+  if (r.ok){
+    const o = BQ.add(r.items);
+    if (bqStoreFail()) bqMsgText(T.bqStorageFull, "err");
+    else bqMsgText(o ? T.bqAddedQ(o.no) : T.bqNoMenu, o ? "ok" : "err");
+    bqRenderQueue(); bqBadgeUpdate();
+    return;
+  }
+  for (const it of r.items) bqPush(bqDraft, it);
+  bqRenderBasket();
+  bqAi = {left: r.leftover.join(" ")};
+  const lead = r.items.length ? `<p class="bq-msg ok">${E(T.bqToBasket(r.items.length))}</p>` : `<p class="bq-msg">${E(T.bqNoMenu)}</p>`;
+  bqUnk = r.leftover.length ? [r.leftover.join(" ").slice(0, 60)] : [];
+  bqMsg(lead + (r.leftover.length ? `<p class="bq-msg">${E(T.bqLeftover)} <b>${E(r.leftover.join(" · "))}</b></p>` : "") + bqAiHtml()
+    + (bqUnk.length ? `<div class="bq-mk"><button data-bq="mkman" data-i="0">${E(T.bqMkManual)}</button></div>` : ""));
+}
+// ปุ่ม "สร้างเมนู" จากชื่อที่ AI/ตัวแยกหาไม่เจอ
+let bqUnk = [];
+function bqMkBtns(names, manual){
+  bqUnk = names.slice(0, 10);
+  return bqUnk.length ? `<div class="bq-mk">${bqUnk.map((n, i) => `<button data-bq="mkai" data-i="${i}">${E(T.bqMkAi(n))}</button>`).join("")}${manual ? `<button data-bq="mkman" data-i="0">${E(T.bqMkManual)}</button>` : ""}</div>` : "";
+}
+async function bqAskAi(){
+  const text = BA.stripPhones((bqAi && bqAi.left) || bqLastText).slice(0, 500);
+  if (!text) return;
+  bqMsg(waitingHtml(T.bqAiBusy));
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 60000);
+  try{
+    const res = await fetch("/api/order_parse", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text, lang}), signal: ac.signal});
+    const data = await res.json();
+    if (data.quota){ quota = data.quota; paintQuota(); }
+    if (data.error){ bqMsgText(data.error, "err"); if (data.need_key) openKeyDialog(data.error); return; }
+    const v = BA.validateAiItems(data, bqMenusAll());
+    bqAi = {items: v.items, left: v.leftover.join(" "), test: !!data.test_mode};
+    let unk = (Array.isArray(v.unknown_drinks) ? v.unknown_drinks : Array.isArray(data.unknown_drinks) ? data.unknown_drinks : [])
+      .map(x => String(x).trim().slice(0, 60)).filter(Boolean);
+    if (!unk.length && !v.items.length){ const lt = (v.leftover.join(" ") || text).trim().slice(0, 60); if (lt) unk = [lt]; }
+    const mk = bqMkBtns(unk, false), tst = data.test_mode ? ` <span class="badge fast">${E(T.bqTest)}</span>` : "";
+    if (!v.items.length){ bqMsg(`<p class="bq-msg err">${E(T.bqAiNone)}</p>${tst}${mk}`); return; }
+    const li = v.items.map(it => { const m = bqById[it.menu_id], d = bqItemDesc(it); return `<li>${it.qty}× ${E(bqName(m))}${d ? ` <em>${E(d)}</em>` : ""}${it.note ? ` · 📝 ${E(bqNoteText(it.note))}` : ""}</li>`; }).join("");
+    bqMsg(`<div class="bq-ai"><b>${E(T.bqAiResult)}</b>${data.test_mode ? ` <span class="badge fast">${E(T.bqTest)}</span>` : ""}<ul>${li}</ul>
+      ${v.leftover.length ? `<p class="bq-small">${E(T.bqAiLeft)} ${E(v.leftover.join(" · "))}</p>` : ""}
+      <div class="bq-row"><button class="primary" data-bq="aiuse">${E(T.bqAiUse)}</button><button data-bq="aicancel">${E(T.bqCancel)}</button></div></div>${mk}`);
+  }catch(e){ bqMsgText(e && e.name === "AbortError" ? T.bqTimeout : T.noServer, "err"); }
+  finally{ clearTimeout(to); }
+}
+
+// ----- 📷 จำรูปเครื่องดื่ม (รูปไม่ถูกเก็บ: ไม่ลง localStorage / ประวัติแชท / ดิสก์ — มีแค่ใน DOM ตอนนี้)
+async function bqBitmap(file){
+  if (window.createImageBitmap){ try{ return await createImageBitmap(file); }catch{} }
+  return await new Promise((ok, no) => {
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { URL.revokeObjectURL(u); ok(im); };
+    im.onerror = () => { URL.revokeObjectURL(u); no(new Error("decode")); };
+    im.src = u;
+  });
+}
+async function shrinkImage(file){
+  let bmp;
+  try{ bmp = await bqBitmap(file); }catch{ return {err: "decode"}; }
+  const w0 = bmp.width || bmp.naturalWidth, h0 = bmp.height || bmp.naturalHeight;
+  if (!w0 || !h0) return {err: "decode"};
+  for (const [side, q] of [[512, 0.8], [512, 0.6], [384, 0.6], [384, 0.5]]){
+    const sc = Math.min(1, side / Math.max(w0, h0)), c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(w0 * sc)); c.height = Math.max(1, Math.round(h0 * sc));
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+    let url = "";
+    try{ url = c.toDataURL("image/jpeg", q); }catch{ return {err: "decode"}; }
+    if (!url.startsWith("data:image/jpeg")) return {err: "decode"};
+    if (url.length <= BA.IMAGE_MAX_B64){ if (bmp.close) bmp.close(); return {url}; }
+  }
+  return {err: "big"};
+}
+function identHtml(r, thumb, withAdd){
+  const m = r.menu_id && bqById[r.menu_id];
+  const test = r.test_mode ? ` <span class="badge fast">${E(T.bqTest)}</span>` : "";
+  const th = thumb ? `<img class="thumb" src="${E(thumb)}" alt="">` : "";
+  if (!m) return `<div class="identcard">${th}<div class="body"><p style="margin:0 0 6px">${E(T.bqPhotoNone(r.description || "—"))}</p>${test}</div></div>`;
+  const level = r.level || ((+r.confidence || 0) >= 0.8 ? "high" : "mid");
+  const im = m.image;
+  const fig = im ? `<figure><img src="${E(BD.image_base + im.file)}" alt="${E(bqName(m))}" loading="lazy" onerror="this.closest('figure').remove()">`
+    + `<figcaption>${E(T.photoBy)}: ${E(im.credit || "—")} · ${E(im.license || "")}</figcaption></figure>` : "";
+  return `<div class="identcard">${th}<div class="body"><span class="badge">${E(T.bqPhotoFound(T.bqConf[level] || level))}</span>${test}
+    <p class="cardtitle">${E(bqName(m))}</p><p style="margin:0 0 4px">${E(lang === "th" ? m.recipe_th : m.recipe_en)}</p><p class="bq-small" style="margin:0 0 4px">⚠️ ${E(T.bqAiMayErr)}</p>${fig}
+    ${withAdd ? `<div class="bq-row" style="margin-top:8px"><button class="primary" data-bq="identadd" data-mid="${E(m.id)}">${E(T.bqAddQueue)}</button></div>` : ""}</div></div>`;
+}
+// ----- 📷 อ่านฉลากถุงเมล็ด (/api/label_read) — แสดงเฉพาะช่องที่อ่านได้ · bean_id → การ์ดจากฐานข้อมูลเรา
+let pairingsP = null;
+function loadPairings(){                                     // เว็บ (PWA) มี data.json · โหมดเซิร์ฟเวอร์ไม่มี → ใช้ id แทน
+  if (!pairingsP) pairingsP = fetch("data.json").then(r => r.ok ? r.json() : null).then(d => (d && d.pairings) || null).catch(() => null);
+  return pairingsP;
+}
+const prettyId = id => String(id).replace(/[-_]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+async function labelHtml(r){
+  const test = r.test_mode ? ` <span class="badge fast">${E(T.bqTest)}</span>` : "";
+  const lb = r.label || {};
+  const rows = Object.keys(T.lblF).map(k => {
+    let v = lb[k];
+    if (Array.isArray(v)) v = v.map(x => String(x).trim()).filter(Boolean).join(", ");
+    v = v == null ? "" : String(v).trim();
+    return v ? `<tr><th>${E(T.lblF[k])}</th><td>${E(v)}</td></tr>` : "";
+  }).join("");
+  if (!rows && !r.bean_id && !r.roast_id)
+    return `<div class="identcard"><div class="body"><p style="margin:0 0 6px">${E(T.lblNone)}</p>${test}</div></div>`;
+  let bean = "", ask = "", roast = "";
+  if (r.bean_id || r.roast_id){
+    const P = await loadPairings();
+    if (r.bean_id){
+      const b = r.bean || (P && (P.beans || []).find(x => x.id === r.bean_id));   // v10: API ส่งชื่อมาให้แล้ว (โหมดแอปไม่มี data.json)
+      const name = b ? (lang === "th" ? b.th : b.en) || b.en || b.th : prettyId(r.bean_id);
+      const note = b ? (lang === "th" ? b.note_th : b.note_en) : "";
+      bean = `<div class="bq-box" style="margin:8px 0"><span class="badge">${E(T.lblClosest)}</span><p class="cardtitle" style="margin:6px 0 2px">${E(name)}${b && lang === "th" && b.en && b.en !== b.th ? ` <small>${E(b.en)}</small>` : ""}</p>${note ? `<p class="bq-small" style="margin:0">${E(note)}</p>` : ""}</div>`;
+      ask = `<div class="bq-row" style="margin-top:8px"><button class="primary" data-lblask="${E(name)}" style="min-height:44px">${E(T.lblAsk)}</button></div>`;
+    }
+    if (r.roast_id){
+      const ro = r.roast || (P && (P.roasts || []).find(x => x.id === r.roast_id));
+      roast = `<p class="bq-small" style="margin:4px 0 0">${E(T.lblRoastClosest)}: <b>${E(ro ? (lang === "th" ? ro.th : ro.en) || ro.en : prettyId(r.roast_id))}</b></p>`;
+    }
+  }
+  return `<div class="identcard"><div class="body"><span class="badge">${E(T.lblBadge)}</span>${test}
+    <p class="cardtitle" style="margin:6px 0 4px">${E(T.lblTitle)}</p>
+    ${rows ? `<table class="lbltable" style="border-collapse:collapse; font-size:13.5px; max-width:100%">${rows}</table>` : ""}${bean}${roast}${ask}</div></div>`;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("[data-lblask]");
+  if (b && !busy) send(T.lblAskQ(b.dataset.lblask));
+});
+async function bqIdentify(file){
+  if (photoBusy || !file) return;
+  photoBusy = true;
+  const inBq = photoTarget === "bq";
+  try{
+    const sh = await shrinkImage(file);
+    if (sh.err){
+      const t = sh.err === "big" ? T.bqImgBig : T.bqImgErr;
+      if (inBq) bqIdentSet(`<p class="bq-msg err">${E(t)}</p>`);
+      else addMessage("bot", render(t), "error");
+      return;
+    }
+    let bubble = null;
+    if (inBq) bqIdentSet(waitingHtml(T.bqPhotoWait));
+    else { addMessage("me", `<img class="thumb" src="${E(sh.url)}" alt="">`); bubble = addMessage("bot", waitingHtml(photoMode === "bag" ? T.lblWait : T.bqPhotoWait)); }
+    let data;
+    const bag = !inBq && photoMode === "bag";
+    const ac = new AbortController(), to = setTimeout(() => ac.abort(), 60000);
+    try{
+      const res = await fetch(bag ? "/api/label_read" : "/api/identify", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({image: sh.url, lang}), signal: ac.signal});
+      data = await res.json();
+    }catch(e){ data = {error: e && e.name === "AbortError" ? T.bqTimeout : T.noServer}; }
+    finally{ clearTimeout(to); }
+    if (data.quota){ quota = data.quota; paintQuota(); }
+    if (data.error){
+      if (inBq) bqIdentSet(`<p class="bq-msg err">${E(data.error)}</p>`);
+      else { bubble.className = "bubble error"; bubble.innerHTML = render(data.error) + traceHtml(data.trace); }
+      if (data.need_key) openKeyDialog(data.error);
+      return;
+    }
+    if (bag){ bubble.className = "bubble"; bubble.innerHTML = await labelHtml(data); }
+    else if (inBq) bqIdentSet(identHtml(data, sh.url, true));
+    else { bubble.className = "bubble"; bubble.innerHTML = identHtml(data, null, false); }
+  }finally{
+    photoBusy = false; scroll();
+  }
+}
+const bqIdentSet = html => { $("bqIdent").innerHTML = html; };
+// ----- 📷 เลือกที่มาของรูป: ถ่ายรูป · คลังรูปภาพ · ไฟล์ (ทุกทางเข้า bqIdentify ตัวเดียว)
+//   มือถือ: input capture → ระบบถามสิทธิ์กล้องเองตอนใช้ครั้งแรก (ใช้กับ http ใน LAN ได้)
+//   คอม: capture ไม่มีผล → เปิดเว็บแคมด้วย getUserMedia (ต้องเป็น https/localhost) · ใช้ไม่ได้ = ซ่อนปุ่มถ่ายรูป
+const IS_IMG = f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|gif|heic|heif|bmp)$/i.test(f.name || "");
+for (const id of ["photoFile", "photoCam", "photoAny"]){
+  $(id).onchange = () => {
+    const f = $(id).files[0]; $(id).value = "";
+    if (!f) return;
+    if (!IS_IMG(f)){ addMessage("bot", render(T.bqImgErr), "error"); return; }
+    bqIdentify(f);
+  };
+}
+const CAN_WEBCAM = !IS_TOUCH && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && window.isSecureContext;
+function setPhotoMode(m){
+  photoMode = m;
+  $("pmDrink").setAttribute("aria-pressed", String(m === "drink")); $("pmBag").setAttribute("aria-pressed", String(m === "bag"));
+}
+function openPhotoPicker(target){
+  photoTarget = target;
+  $("pmSeg").hidden = target === "bq";                 // คิวบาริสต้า = รูปเครื่องดื่มอย่างเดียว
+  setPhotoMode(target === "bq" ? "drink" : (photoMode || "drink"));
+  $("pmCam").hidden = !(IS_TOUCH || CAN_WEBCAM);
+  $("photoModeDialog").showModal();
+}
+$("btnPhoto").onclick = () => openPhotoPicker("chat");
+$("bqPhotoBtn").onclick = () => openPhotoPicker("bq");
+$("pmDrink").onclick = () => setPhotoMode("drink");
+$("pmBag").onclick = () => setPhotoMode("bag");
+$("pmCancel").onclick = () => $("photoModeDialog").close();
+$("pmLib").onclick = () => { $("photoModeDialog").close(); $("photoFile").click(); };
+$("pmFile").onclick = () => { $("photoModeDialog").close(); $("photoAny").click(); };
+$("pmCam").onclick = () => { $("photoModeDialog").close(); if (IS_TOUCH) $("photoCam").click(); else openWebcam(); };
+let camStream = null;
+function stopCam(){ if (camStream){ camStream.getTracks().forEach(t => t.stop()); camStream = null; } $("camVideo").srcObject = null; }
+async function openWebcam(){
+  const d = $("camDialog"); $("camMsg").textContent = ""; $("camShoot").disabled = true;
+  d.showModal();
+  try{
+    camStream = await navigator.mediaDevices.getUserMedia({video: {facingMode: "environment"}, audio: false});
+    if (!d.open){ stopCam(); return; }
+    $("camVideo").srcObject = camStream; $("camShoot").disabled = false;
+  }catch(e){
+    $("camMsg").textContent = e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? T.camDenied : T.camNone;
+  }
+}
+$("camDialog").addEventListener("close", stopCam);
+$("camCancel").onclick = () => $("camDialog").close();
+$("camShoot").onclick = () => {
+  const v = $("camVideo"); if (!v.videoWidth) return;
+  const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext("2d").drawImage(v, 0, 0);
+  c.toBlob(b => { $("camDialog").close(); if (b) bqIdentify(new File([b], "camera.jpg", {type: "image/jpeg"})); }, "image/jpeg", 0.9);
+};
+
+// ----- 🫘 เมนูเมล็ดกาแฟ (มือถือ/จอแคบ): สร้างรายการจากปุ่มเดิมทุกครั้งที่เปิด → กด = .click() ปุ่มเดิม
+(function(){
+  const btn = $("btnMenu"), menu = $("beanMenu");
+  const close = () => { menu.hidden = true; btn.setAttribute("aria-expanded", "false"); };
+  function build(){
+    const srcs = [...document.querySelectorAll(".sidetools .iconbtn:not([hidden])")];
+    const item = (b, label) => {
+      const it = document.createElement("button"); it.type = "button"; it.setAttribute("role", "menuitem");
+      const ico = b.querySelector(".ico"); it.innerHTML = `<span class="ico">${ico ? ico.innerHTML : ""}</span><span></span>`;
+      it.lastChild.textContent = label;
+      const bd = b.querySelector(".bq-badge");
+      if (bd && !bd.hidden){ const c = bd.cloneNode(true); c.removeAttribute("id"); it.appendChild(c); }
+      it.onclick = () => { close(); b.click(); };
+      return it;
+    };
+    menu.replaceChildren(...srcs.map(b => item(b, b.dataset.tip || b.title)), document.createElement("hr"), item($("btnSettings"), T.settings));
+    const q = document.createElement("div"); q.className = "bm-quota " + ($("quota").classList.contains("out") ? "out" : $("quota").classList.contains("warn") ? "warn" : "");
+    q.innerHTML = '<span class="dotq"></span><span></span>'; q.lastChild.textContent = $("quotaText").textContent;
+    menu.appendChild(q);
+  }
+  btn.onclick = (e) => {
+    e.stopPropagation();
+    if (!menu.hidden) return close();
+    build(); menu.hidden = false; btn.setAttribute("aria-expanded", "true");
+  };
+  document.addEventListener("pointerdown", e => { if (!menu.hidden && !menu.contains(e.target) && !btn.contains(e.target)) close(); }, true);
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) close(); });
+  matchMedia("(max-width:760px)").addEventListener("change", close);
+  // ตัวเลขคิว + จุดสีโควตา บนปุ่มเมล็ด (ตามของเดิมทันทีที่เปลี่ยน)
+  const sync = () => {
+    const bd = $("bqBadge"), mb = $("menuBadge"); mb.hidden = bd.hidden; mb.textContent = bd.textContent;
+    const q = $("quota"), dot = $("menuDot"), lv = q.classList.contains("out") ? "out" : q.classList.contains("warn") ? "warn" : "";
+    dot.className = "menudot " + lv; dot.hidden = !lv;
+  };
+  const mo = new MutationObserver(sync);
+  mo.observe($("bqBadge"), {attributes: true, childList: true, characterData: true, subtree: true});
+  mo.observe($("quota"), {attributes: true, attributeFilter: ["class"]});
+  sync();
+})();
+// ----- 🍵 / 🌍 ลูกโลก 3D: โหลดข้อมูล + three.js เมื่อกดครั้งแรกเท่านั้น (three ~2 MB ไม่โหลดตอนเปิดแอป)
+const lazyLoads = new Map();      // src → Promise (กดซ้ำระหว่างโหลดได้ Promise เดิม · โหลดพลาดลบออกให้ลองใหม่ได้)
+const loadScript = (src) => {
+  if (!lazyLoads.has(src)) lazyLoads.set(src, new Promise((ok, bad) => {
+    const s = document.createElement("script"); s.src = src; s.onload = ok;
+    s.onerror = () => { s.remove(); lazyLoads.delete(src); bad(new Error(src)); };
+    document.head.appendChild(s);
+  }));
+  return lazyLoads.get(src);
+};
+let globeView = null;
+async function openGlobe(theme){
+  try {
+    await loadScript("vendor/world_110m.js");
+    await loadScript(theme === "tea" ? "tea_data.js" : "coffee_data.js");
+    const { mount } = await import("./globe.js");
+    if (globeView) { globeView.destroy(); globeView = null; }
+    $("globeDialog").showModal();
+    globeView = mount($("globeBox"), { data: theme === "tea" ? window.TEA_DATA : window.COFFEE_DATA, theme, lang, touch: IS_TOUCH });
+  } catch (e) { alert(T.loadFail ? T.loadFail : String(e)); }
+}
+function closeGlobe(){ if (globeView) { globeView.destroy(); globeView = null; } if ($("globeDialog").open) $("globeDialog").close(); }
+$("btnTea").onclick = () => openGlobe("tea");
+$("btnCoffeeGlobe").onclick = () => openGlobe("coffee");
+$("globeDialog").addEventListener("close", () => { if (globeView) { globeView.destroy(); globeView = null; } });
+
+// 🛠️ เครื่องชง 3D ลอยหน้าแชท (v11 · ui/brew3d/core.js + ฉากละไฟล์ · โหลดตอนใช้ครั้งแรก) — ไม่ใช่ pop-up: แชทข้างหลังยังเลื่อน/พิมพ์ได้
+//   เปิด: ถามเรื่อง Moka pot (ขึ้นเอง) · ปุ่มใต้คำตอบเมื่อคำถามพูดถึงเครื่องชัด ๆ · ปุ่ม "ดู 3D ทีละขั้น" ในหน้าต่าง 🛠️ · ปิด: "ซ่อน ▾" หรือ Esc
+//   "มอคค่า"/"เอสเปรสโซ" อย่างเดียว = ชื่อเครื่องดื่ม ไม่นับ
+const MOKA_RE = /moka|โมก้า|โมกาพ็?อท|มอคค่า\s*พ็?อท|หม้อต้มกาแฟ/i;
+const BREW_IDS = ["moka", "espresso", "drip", "frenchpress", "aeropress"];
+const BREW_RE = {
+  moka: MOKA_RE,
+  espresso: /espresso machine|เครื่อง(?:ชง)?\s*เอสเปรสโซ|portafilter|ด้ามชง|แทมป์|แทมเปอร์|\btamp/i,
+  drip: /v60|pour.?over|ดริป|กาแฟดริป|drip coffee/i,
+  frenchpress: /french\s*press|เฟรนช์\s*เพรส|เฟรนช์เพรส/i,
+  aeropress: /aero\s*press|แอโร่?เพรส|แอร์โรเพรส/i,
+};
+const BREW_EMOJI = { moka: "🫖", espresso: "☕", drip: "🫗", frenchpress: "🫙", aeropress: "🧪" };
+const BREW_NAME = { moka: ["Moka pot", "Moka pot"], espresso: ["เครื่องเอสเปรสโซ", "espresso machine"], drip: ["ดริป V60", "V60 pour-over"],
+                    frenchpress: ["เฟรนช์เพรส", "French press"], aeropress: ["AeroPress", "AeroPress"] };
+const brewName = (id) => BREW_NAME[id][lang === "th" ? 0 : 1];
+const brewLabel = (id) => (T.open3d || "3D {name}").replace("{name}", brewName(id));
+// moka ดูทั้งคำถามและคำตอบ (แบบเดิม) · เครื่องอื่นดูคำถามอย่างเดียว (คำตอบมักพูดถึงหลายเครื่อง)
+function brewFor(question, answer){
+  if (MOKA_RE.test(question) || MOKA_RE.test(answer || "")) return "moka";
+  return BREW_IDS.find(id => id !== "moka" && BREW_RE[id].test(question)) || null;
+}
+let brewView = null, brewSeq = 0;
+const MOKA_W = 460;                                       // ความกว้างโซนขวา (px) = ที่ขยายหน้าต่างให้
+function brewMode(){ try { return localStorage.getItem("mk_mode") === "side" ? "side" : "full"; } catch (e) { return "full"; } }
+// หน้าต่าง native (pywebview) ขยาย/คืนความกว้างได้ · เปิดในเบราว์เซอร์ = แชทหดเอาอย่างเดียว
+const nativeWin = () => (window.pywebview && window.pywebview.api) || null;
+function applyBrewMode(m){
+  const st = $("brewStage"), cv = $("viewChat"), side = m === "side";
+  cv.style.setProperty("--mk-w", MOKA_W + "px");
+  st.classList.toggle("full", !side); st.classList.toggle("side", side);
+  cv.classList.toggle("mk-side", side);
+  const api = nativeWin();
+  if (api) (side ? api.widen(MOKA_W) : api.restore()).catch(() => {});
+  if (brewView) brewView.setMode(m);
+}
+function toggleBrewMode(){
+  const m = brewMode() === "side" ? "full" : "side";
+  try { localStorage.setItem("mk_mode", m); } catch (e) {}
+  applyBrewMode(m);
+}
+function fitBrewStage(){ const f = document.querySelector("#viewChat footer"); if (f) $("brewStage").style.bottom = f.offsetHeight + "px"; }
+// calc = ผล BrewCalc.recommend ของเครื่องนี้ (เปิดจากหน้าคำนวณ) หรือ null → เส้นชี้ใช้ค่ามาตรฐาน (plan §4.11.4) · ตรึงตอนเปิด
+let brewCalc = null, brewBack = false;
+// ปิด 3D ด้วยปุ่ม/Esc: ถ้าเปิดมาจาก pop-up เครื่องชง → กลับไปที่เดิม (ค่าที่กรอกยังอยู่ใน mch) ไม่ทิ้งไว้หน้าแชทเปล่า (T24 RV-9-05)
+function hideBrew(){ const back = brewBack; closeBrew(); if (back) openMachines(); }
+async function openBrew(id, step, calc = null, back = false){
+  brewBack = back;
+  if (!BREW_IDS.includes(id)) id = "moka";
+  if (calc && calc.machine !== id) calc = null;
+  if (brewView && brewView.id === id && calc === brewCalc){ if (step !== undefined) brewView.step(step); return; }
+  const seq = ++brewSeq;                                   // กดหลายเครื่องติดกันระหว่างโหลด → ใช้อันล่าสุด
+  try {
+    await Promise.all([loadScript("machines_data.js"), loadScript("brewcalc.js")]);
+    const [{ mount }, mod] = await Promise.all([import("./brew3d/core.js"), import(`./brew3d/${id}.js`)]);
+    if (seq !== brewSeq) return;
+    if (brewView){ brewView.destroy(); brewView = null; }
+    brewCalc = calc;
+    const m = window.MACHINES.machines.find(x => x.id === id);
+    const st = $("brewStage"); st.hidden = false; fitBrewStage(); applyBrewMode(brewMode());
+    brewView = mount(st, mod.default, { touch: IS_TOUCH, step, preserve: location.hash.includes("snap"), onHide: hideBrew,
+                                        mode: brewMode(), onMode: toggleBrewMode, lang, steps: m.steps, sources: m.sources,
+                                        parts: m.parts, data: window.MACHINES, calc });
+    if (!brewView.ok){ const s0 = brewSeq; setTimeout(() => { if (s0 === brewSeq) closeBrew(); }, 2500); }   // เปิดเครื่องอื่นระหว่างรอ → ไม่ปิดตัวใหม่ (T24)
+  } catch (e) { alert(T.loadFail ? T.loadFail : String(e)); }
+}
+function closeBrew(){
+  brewSeq++;
+  if (brewView){ brewView.destroy(); brewView = null; }
+  const st = $("brewStage"); st.hidden = true; st.classList.remove("full", "side");
+  $("viewChat").classList.remove("mk-side");
+  const api = nativeWin(); if (api) api.restore().catch(() => {});
+}
+addEventListener("resize", () => { if (brewView) fitBrewStage(); });
+// ลิงก์ทดสอบ: #moka3 (แบบเดิม) หรือ #brew-espresso-5 · ต่อท้าย -snap = เก็บภาพได้
+{
+  const h = location.hash, mk = h.match(/^#moka(\d*)/), bw = h.match(/^#brew-([a-z]+)-?(\d*)/);
+  if (mk) setTimeout(() => openBrew("moka", +(mk[1] || 0)), 0);
+  else if (bw) setTimeout(() => openBrew(bw[1], +(bw[2] || 0)), 0);
+}
+
+// ----- 🛠️ หน้าต่างเครื่องชง: ค่ามาตรฐาน · หาค่าผสม · แก้รส · บทเรียน (เนื้อหา th/en · ภาษาอื่นใช้ en — D13)
+const mch = { id: "espresso", strength: 0, acidity: 0, body: 0, roast: "medium", amount: "", fix: null };
+const mchL = (o, k) => o[k + "_" + (lang === "th" ? "th" : "en")];
+const mchT = (o) => (lang === "th" ? o.th : o.en);
+const rng = (r, u) => !r ? "" : r[0] === r[1] ? `${r[0]}${u}` : `${r[0]}–${r[1]}${u}`;
+// เวลา: ปลายบน ≥ 120 s → นาที:วินาที ทั้งสองฝั่ง ("1:00–2:00 min") · ช่วงเดียว → ค่าเดียว ("4:00 min" ไม่ใช่ "4:00–4:00") (T24)
+const fmtS = (r) => { if (!r) return ""; const m = r[1] >= 120, f = x => m ? `${Math.floor(x / 60)}:${String(x % 60).padStart(2, "0")}` : `${x}`;
+  return (r[0] === r[1] ? f(r[0]) : `${f(r[0])}–${f(r[1])}`) + (m ? " min" : " s"); };
+// ระดับคั่วเริ่มต้น = ที่แหล่งแนะนำของเครื่อง (moka = กลางค่อนเข้ม) จนกว่าผู้ใช้เลือกเอง → ไม่ขึ้นคำเตือนเหลืองตั้งแต่เปิด (T24 RV-9-06)
+function mchRoastFit(){
+  const m = window.MACHINES && window.MACHINES.machines.find(x => x.id === mch.id);
+  if (m && !mch.roastSet && m.roasts.length && !m.roasts.includes(mch.roast)) mch.roast = m.roasts.includes("medium") ? "medium" : m.roasts[0];
+}
+async function openMachines(id){
+  try {
+    await Promise.all([loadScript("machines_data.js"), loadScript("brewcalc.js")]);
+    if (id) mch.id = id;
+    mchRoastFit();
+    renderMachines();
+    if (!$("machineDialog").open) $("machineDialog").showModal();
+  } catch (e) { alert(T.loadFail ? T.loadFail : String(e)); }
+}
+function renderMachines(){
+  const D = window.MACHINES, C = window.BrewCalc;
+  if (!D || !C) return;
+  const m = D.machines.find(x => x.id === mch.id) || D.machines[0];
+  $("mchTitle").textContent = T.machTitle; $("mchSub").textContent = T.machSub + (T.machContentNote ? " · " + T.machContentNote : "");
+  $("mchTabs").innerHTML = D.machines.map(x =>
+    `<button type="button" data-mid="${x.id}" aria-pressed="${x.id === m.id}">${x.emoji} ${escapeHtml(lang === "th" ? x.th : x.en)}</button>`).join("");
+  const isEsp = m.id === "espresso", isMoka = m.id === "moka";
+  const notes = (m.notes || []).map(n => `<li>${escapeHtml(mchT(n))}</li>`).join("");
+  const std = `<div class="mch-card"><h3>${escapeHtml(T.machStd)}</h3><table class="mch-std">
+    <tr><th>${escapeHtml(T.machPressure)}</th><td>${m.pressure_bar[1] ? escapeHtml(rng(m.pressure_bar, " bar")) : escapeHtml(T.machNone)}</td></tr>
+    <tr><th>${escapeHtml(T.machGrind)}</th><td>${escapeHtml(mchL(m, "grind"))}</td></tr>
+    <tr><th>${escapeHtml(T.machRatio)}</th><td>${m.ratio[0] === m.ratio[1] ? `1:${m.ratio[0]}` : `1:${m.ratio[0]} – 1:${m.ratio[1]}`}</td></tr>
+    <tr><th>${escapeHtml(T.machTemp)}</th><td>${m.temp_c ? escapeHtml(rng(m.temp_c, " °C")) : escapeHtml(T.machNoTemp)}</td></tr>
+    <tr><th>${escapeHtml(T.machTime)}</th><td>${m.time_s ? escapeHtml(fmtS(m.time_s)) : escapeHtml(T.machNoTime)}</td></tr>
+    <tr><th>${escapeHtml(T.machRoast)}</th><td>${escapeHtml(m.roasts.map(r => T.machRoasts[r]).join(", "))}</td></tr>
+    </table>${notes ? `<ul class="mch-notes">${notes}</ul>` : ""}
+    <div class="mch-src">${escapeHtml(T.machSources)}: ${m.sources.map(s => s.url ? `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener">${escapeHtml(s.title)} ↗</a>` : escapeHtml(s.title)).join(" · ")}</div>
+    <div class="mch-actions"><button type="button" data-m3d="${m.id}" data-std="1">${BREW_EMOJI[m.id]} ${escapeHtml(T.mach3d)}</button></div></div>`;
+  const seg = (k) => `<div class="mch-seg" data-k="${k}">${[-1, 0, 1].map((v, i) =>
+    `<button type="button" data-v="${v}" aria-pressed="${mch[k] === v}">${escapeHtml(T.machLv[k][i])}</button>`).join("")}</div>`;
+  const amountLbl = isMoka ? T.machCups : isEsp ? T.machYield : T.machWater;
+  const ph = isMoka ? "3" : String(Math.round(m.dose_g.default * (m.ratio[0] + m.ratio[1]) / 2));
+  const form = `<div class="mch-card"><h3>${escapeHtml(T.machCalc)}</h3><div class="mch-form">
+    <label>${escapeHtml(T.machStrength)}</label>${seg("strength")}
+    <label>${escapeHtml(T.machAcidity)}</label>${seg("acidity")}
+    <label>${escapeHtml(T.machBody)}</label>${seg("body")}
+    <label for="mchRoast">${escapeHtml(T.machRoast)}</label><select id="mchRoast">${C.ROASTS.map(r => `<option value="${r}" ${r === mch.roast ? "selected" : ""}>${escapeHtml(T.machRoasts[r])}</option>`).join("")}</select>
+    <label for="mchAmount">${escapeHtml(amountLbl)}</label><input id="mchAmount" type="number" inputmode="decimal" min="0" step="any" placeholder="${ph}" value="${escapeHtml(mch.amount)}">
+    </div><div id="mchRes"></div></div>`;
+  const fixes = D.fixes.map(f => `<button type="button" data-fix="${f.symptom}" aria-pressed="${mch.fix === f.symptom}">${escapeHtml(mchT(f))}</button>`).join("");
+  const fixCard = `<div class="mch-card"><h3>${escapeHtml(T.machFix)}</h3><div class="mch-fix">${fixes}</div><div id="mchFixOut"></div></div>`;
+  const lessons = D.lessons.filter(l => l.machines.includes(m.id)).map(l =>
+    `<details class="mch-lesson"><summary>${escapeHtml(mchL(l, "title"))}</summary><p>${escapeHtml(mchL(l, "body"))}</p>
+     <div class="mch-src">${l.sources.map(s => s.url ? `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener">${escapeHtml(s.title)} ↗</a>` : escapeHtml(s.title)).join(" · ")}</div></details>`).join("");
+  const lessonCard = `<div class="mch-card"><h3>${escapeHtml(T.machLessons)}</h3>${lessons}</div>`;
+  $("mchBody").innerHTML = `<div class="mch-grid">${std}${form}${fixCard}${lessonCard}</div>`;
+  mchCalc(); mchFix();
+}
+function mchCalc(){
+  const D = window.MACHINES, C = window.BrewCalc, box = $("mchRes");
+  if (!box) return;
+  const isMoka = mch.id === "moka", a = mch.amount === "" ? undefined : mch.amount;
+  const r = C.recommend(D, { machine: mch.id, strength: mch.strength, acidity: mch.acidity, body: mch.body, roast: mch.roast,
+                              ...(isMoka ? { cups: a } : { water_ml: a }) });
+  if (r.error) { box.innerHTML = ""; mch.last = null; return; }
+  mch.last = r;                                            // ปุ่ม 3D ส่งค่านี้ให้เส้นชี้ (เฉพาะเครื่องเดียวกัน)
+  const waterTxt = r.yield ? `${r.water_ml} g ${T.machYield.replace(/\s*\(g\)/, "")}` : `${r.water_ml} ml`;
+  const parts = [`<span class="big">${escapeHtml(T.machDose)} ${r.dose_g} g · ${escapeHtml(waterTxt)} · 1:${r.ratio}</span>`];
+  const row = [];
+  if (r.temp_c) row.push(`${T.machTemp} ${rng(r.temp_c, " °C")}`);
+  if (r.time_s) row.push(`${T.machTime} ${fmtS(r.time_s)}`);
+  row.push(`${T.machGrind}: ${mchL(window.MACHINES.machines.find(x => x.id === mch.id), "grind")}`);
+  parts.push(`<div>${escapeHtml(row.join(" · "))}</div>`);
+  const why = r.why.map(w => `<li>${escapeHtml(mchT(w))}</li>`).join("");
+  const warn = r.warnings.map(w => `<li class="warn">${escapeHtml(mchT(w))}</li>`).join("");
+  const q = (T.machAskQ || "").replace("{name}", brewName(mch.id)).replace("{dose}", r.dose_g).replace("{water}", r.water_ml).replace("{ratio}", r.ratio);
+  box.innerHTML = `<div class="mch-res">${parts.join("")}<ul>${why}${warn}</ul>
+    <div class="mch-actions"><button type="button" class="primary" data-m3d="${mch.id}">${BREW_EMOJI[mch.id]} ${escapeHtml(T.mach3dMine)}</button>
+    <button type="button" class="ai" data-mask="${escapeHtml(q)}">${escapeHtml(T.machAskAi)}</button></div></div>`;
+}
+function mchFix(){
+  const out = $("mchFixOut"); if (!out) return;
+  if (!mch.fix) { out.innerHTML = ""; return; }
+  const a = window.BrewCalc.fix(window.MACHINES, mch.id, mch.fix);
+  out.innerHTML = Array.isArray(a) ? `<ul class="mch-fixout">${a.map(x => `<li>${escapeHtml(mchT(x))}</li>`).join("")}</ul>` : "";
+}
+$("btnMachines").onclick = () => openMachines();
+$("machineDialog").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.mid) { mch.id = b.dataset.mid; mch.amount = ""; mch.fix = null; mchRoastFit(); renderMachines(); return; }
+  if (b.dataset.m3d) { $("machineDialog").close(); openBrew(b.dataset.m3d, 0, !b.dataset.std && mch.last && mch.last.machine === b.dataset.m3d ? mch.last : null, true); return; }   // การ์ดค่ามาตรฐาน = ค่ามาตรฐาน · ปุ่มใต้ผลคำนวณ = สูตรของคุณ (RV-9-13)
+  if (b.dataset.fix) { mch.fix = mch.fix === b.dataset.fix ? null : b.dataset.fix; for (const x of document.querySelectorAll("#mchBody [data-fix]")) x.setAttribute("aria-pressed", x.dataset.fix === mch.fix); mchFix(); return; }
+  if (b.dataset.mask !== undefined) { $("machineDialog").close(); if (!busy) send(b.dataset.mask, { forceAi: true }); return; }
+  const sg = b.closest(".mch-seg");
+  if (sg && b.dataset.v !== undefined) { mch[sg.dataset.k] = +b.dataset.v; for (const x of sg.children) x.setAttribute("aria-pressed", x === b); mchCalc(); }
+});
+$("machineDialog").addEventListener("input", e => {
+  if (e.target.id === "mchAmount") { mch.amount = e.target.value; mchCalc(); }
+  else if (e.target.id === "mchRoast") { mch.roast = e.target.value; mch.roastSet = true; mchCalc(); }
+});
+
+// ----- 🎤 สั่งด้วยเสียง (Web Speech API · เสียงถูกแปลงโดยบริการของเบราว์เซอร์)
+const BQ_SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const BQ_SPEECH = {th: "th-TH", en: "en-US", zh: "zh-CN", ja: "ja-JP", de: "de-DE", fr: "fr-FR", it: "it-IT"};
+let bqRec = null;
+let bqMicIgnore = false, bqMkAc = null;
+function bqMicStop(){ if (bqRec){ try{ bqRec.stop(); }catch{} } }
+function bqAbortAll(){                                       // ปิดหน้าบาริสต้า: หยุดไมค์โดยไม่ใส่ข้อความ · ยกเลิกคำขอร่างเมนูที่ค้าง
+  if (bqRec){ bqMicIgnore = true; try{ bqRec.abort(); }catch{} }
+  if (bqMkAc){ try{ bqMkAc.abort(); }catch{} }
+}
+function bqMicStart(){
+  if (!BQ_SR) return;
+  if (bqRec){ bqMicStop(); return; }
+  let rec, err = null, text = "";
+  try{ rec = new BQ_SR(); }catch{ bqMsgText(T.bqMicErr, "err"); return; }
+  rec.lang = BQ_SPEECH[lang] || "en-US"; rec.continuous = false; rec.interimResults = true;
+  bqMicIgnore = false;
+  rec.onresult = e => { let t = ""; for (const r of e.results) t += r[0].transcript; text = t.trim(); $("bqText").value = text; };
+  rec.onerror = e => { err = e.error || "error"; };
+  rec.onend = () => {
+    bqRec = null; $("bqMicBtn").classList.remove("on");
+    if (bqMicIgnore){ bqMicIgnore = false; return; }
+    if (err === "not-allowed" || err === "service-not-allowed") bqMsgText(T.bqMicDenied, "err");
+    else if (err === "no-speech" || (!err && !text)) bqMsgText(T.bqMicNone, "err");
+    else if (err && err !== "aborted") bqMsgText(T.bqMicErr, "err");
+    else if (text) bqAddText();                               // จบแล้วแยกทันที (ทางเดียวกับปุ่ม "เพิ่ม")
+  };
+  try{ bqRec = rec; rec.start(); $("bqMicBtn").classList.add("on"); bqMsgText(T.bqMicListen); }
+  catch{ bqRec = null; bqMsgText(T.bqMicErr, "err"); }
+}
+
+// ----- เมนูของร้าน: pop-up สร้าง/ปรับสูตร (แถบเลื่อนต่อวัตถุดิบ)
+const MK_KEYS = ["espresso", "coffee", "milk", "water", "ice", "syrup", "sauce", "cream", "foam", "tea", "other"];
+const MK_UNITS = ["shot", "ml", "g", "pump", "tsp", "cm", "s"];
+const MK_UNIT_DEF = {shot: [1, 1, 4, 1], ml: [100, 0, 300, 10], g: [50, 0, 200, 10], pump: [1, 0, 5, 1], tsp: [1, 0, 4, 0.5], cm: [1, 0, 5, 0.5], s: [10, 0, 60, 1]};   // amount, min, max, step
+const MK_KEY_UNIT = {espresso: "shot", coffee: "ml", milk: "ml", water: "ml", ice: "g", syrup: "pump", sauce: "pump", cream: "ml", foam: "cm", tea: "ml", other: "g"};
+let bqMk = null, bqMkBusy = false;
+function mkNew(comps){ return comps.map(c => ({...c})); }
+function mkComp(key, unit){
+  const d = MK_UNIT_DEF[unit] || MK_UNIT_DEF.g;
+  return {key, label_th: window.I18N.th.bqComp[key], label_en: window.I18N.en.bqComp[key], amount: d[0], unit, min: d[1], max: d[2], step: d[3]};
+}
+function bqMkOpen(src, id, extra){
+  src = src || {};
+  const empty = !(Array.isArray(src.components) && src.components.length);
+  const comps = empty ? [mkComp("espresso", "shot")] : mkNew(src.components);
+  bqMk = {id: id || null, th: src.th || "", en: src.en || "", temp: src.temp || "both", prep_s: src.prep_s || 90, components: comps,
+    steps_th: src.steps_th || "", steps_en: src.steps_en || "", source: src.source || "manual", qty: 1, noComps: empty && src.source === "ai", test: !!(extra && extra.test)};
+  bqMkRender(); $("mkMsg").innerHTML = "";
+  if (!$("menuDialog").open) $("menuDialog").showModal();
+}
+async function bqMkFromAi(name){
+  if (!name || bqMkBusy) return;
+  bqMkBusy = true;
+  bqMsg(waitingHtml(T.bqMkBusy));
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 60000);
+  bqMkAc = ac;
+  try{
+    const res = await fetch("/api/menu_draft", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text: BA.stripPhones(name).slice(0, 200), lang}), signal: ac.signal});
+    const data = await res.json();
+    if (data.quota){ quota = data.quota; paintQuota(); }
+    if (ac.signal.aborted || !bqIsOpen()) return;             // ปิดหน้าบาริสต้าไปแล้ว: ไม่เด้ง pop-up
+    if (data.error){ bqMsgText(data.error, "err"); if (data.need_key) openKeyDialog(data.error); return; }
+    const d = data.draft || {};
+    bqMsg("");
+    bqMkOpen({th: d.th || name, en: d.en || name, temp: d.temp, prep_s: d.prep_s, components: d.components, steps_th: d.steps_th, steps_en: d.steps_en, source: "ai"}, null, {test: !!data.test_mode});
+  }catch(e){ if (bqIsOpen()) bqMsgText(e && e.name === "AbortError" ? T.bqTimeout : T.noServer, "err"); }
+  finally{ clearTimeout(to); bqMkBusy = false; if (bqMkAc === ac) bqMkAc = null; }
+}
+const mkFmt = v => String(Math.round(v * 100) / 100);
+function mkRatioText(){
+  let c = 0, m = 0;
+  for (const x of bqMk.components){
+    const ml = x.unit === "shot" ? x.amount * 30 : x.unit === "ml" ? x.amount : 0;
+    if (x.key === "espresso" || x.key === "coffee") c += ml; else if (x.key === "milk") m += ml;
+  }
+  return c > 0 && m > 0 ? T.bqMkRatio(mkFmt(Math.round(m / c * 10) / 10)) : "";
+}
+function mkCompHtml(x, i){
+  const nm = lang === "th" ? x.label_th : x.label_en;
+  return `<div class="mk-comp" data-ci="${i}"><div class="top"><b>${E(nm || x.key)}</b><span class="val"><span data-mkval>${mkFmt(x.amount)}</span> ${E(T.bqUnitC[x.unit] || x.unit)}</span>
+    <button data-mk="rm" data-ci="${i}" title="${E(T.bqRemove)}" aria-label="${E(T.bqRemove)}" style="min-width:44px">✕</button></div>
+    <input type="range" data-mk="range" data-ci="${i}" min="${x.min}" max="${x.max}" step="${x.step}" value="${x.amount}" aria-label="${E(nm || x.key)}">
+    <div class="ex"><label for="mkn${i}">${E(T.bqMkExact)}</label><input type="number" id="mkn${i}" data-mk="num" data-ci="${i}" step="${x.step}" value="${x.amount}" inputmode="decimal"></div></div>`;
+}
+function bqMkRender(){
+  const k = bqMk; if (!k) return;
+  const sel = (arr, f) => arr.map(v => `<option value="${v}">${E(f(v))}</option>`).join("");
+  $("mkTitle").textContent = k.id ? T.bqMkEditTitle : T.bqMkTitle;
+  $("mkBody").innerHTML = `
+    ${k.source === "ai" ? `<div class="mk-ai">${E(T.bqMkAiNote)}${k.test ? ` <span class="badge fast">${E(T.bqTest)}</span>` : ""}</div>` : ""}
+    <div class="mk-names"><div><label class="mk-lab" for="mkTh">${E(T.bqMkNameTh)}</label><input type="text" id="mkTh" maxlength="60" value="${E(k.th)}" data-mk="th"></div>
+      <div><label class="mk-lab" for="mkEn">${E(T.bqMkNameEn)}</label><input type="text" id="mkEn" maxlength="60" value="${E(k.en)}" data-mk="en"></div></div>
+    <div class="mk-seg" style="margin-top:10px">${["hot", "iced", "both"].map(t => `<button data-mk="temp" data-t="${t}" class="${k.temp === t ? "on" : ""}">${E(t === "hot" ? T.bqHot : t === "iced" ? T.bqIced : T.bqBoth)}</button>`).join("")}</div>
+    ${k.noComps ? `<p class="bq-msg err" style="margin:8px 0 0">${E(T.bqMkNoComps)}</p>` : ""}
+    <span class="mk-lab">${E(T.bqMkComps)}</span>
+    <div id="mkComps">${k.components.map(mkCompHtml).join("")}</div>
+    <div class="mk-ratio" id="mkRatio">${E(mkRatioText())}</div>
+    <div class="mk-add"><select id="mkAddKey" aria-label="${E(T.bqMkComps)}">${sel(MK_KEYS, v => T.bqComp[v])}</select>
+      <select id="mkAddUnit" aria-label="unit">${sel(MK_UNITS, v => T.bqUnitC[v])}</select>
+      <button data-mk="add" ${k.components.length >= 12 ? "disabled" : ""}>${E(T.bqMkAddComp)}</button></div>
+    <label class="mk-lab" for="mkPrep">${E(T.bqMkPrep)}: <b id="mkPrepV">${mmss(k.prep_s)}</b></label>
+    <input type="range" id="mkPrep" data-mk="prep" min="10" max="1800" step="5" value="${k.prep_s}" style="width:100%; height:44px; accent-color:var(--brand)">
+    <div class="mk-names"><div><label class="mk-lab" for="mkStTh">${E(T.bqMkSteps)} (TH)</label><textarea id="mkStTh" data-mk="sth" maxlength="600">${E(k.steps_th)}</textarea></div>
+      <div><label class="mk-lab" for="mkStEn">${E(T.bqMkSteps)} (EN)</label><textarea id="mkStEn" data-mk="sen" maxlength="600">${E(k.steps_en)}</textarea></div></div>`;
+  $("mkAddKey").value = "milk"; $("mkAddUnit").value = "ml"; mkNameGate();
+  $("mkBtns").innerHTML = `<span class="bq-qty" style="margin-right:auto"><button data-mk="qm" aria-label="−">−</button><b id="mkQty">${k.qty}</b><button data-mk="qp" aria-label="+">+</button></span>
+    <button data-mk="cancel">${E(T.bqCancel)}</button><button data-mk="save" id="mkSave">${E(T.bqMkSaveOnly)}</button><button class="primary" data-mk="saveq" id="mkSaveQ">${E(T.bqMkSaveQ(k.qty))}</button>`;
+}
+function mkNameGate(){                                       // ต้องมีชื่ออย่างน้อยหนึ่งช่องก่อนบันทึก
+  const ok = !!(($("mkTh") && $("mkTh").value.trim()) || ($("mkEn") && $("mkEn").value.trim()));
+  for (const id of ["mkSave", "mkSaveQ"]) if ($(id)) $(id).disabled = !ok;
+}
+function mkSyncText(){
+  if (!bqMk) return;
+  const g = id => $(id) ? $(id).value : "";
+  bqMk.th = g("mkTh"); bqMk.en = g("mkEn"); bqMk.steps_th = g("mkStTh"); bqMk.steps_en = g("mkStEn");
+}
+function bqMkInput(e){                                       // อัปเดตแบบสด ไม่ render ใหม่ (แถบเลื่อนไม่กระตุก)
+  const t = e.target, a = t.dataset && t.dataset.mk; if (!bqMk || !a) return;
+  if (a === "th" || a === "en"){ mkNameGate(); return; }
+  const x = bqMk.components[+t.dataset.ci];
+  if (a === "range" && x){
+    x.amount = Number(t.value);
+    const row = t.closest(".mk-comp"); row.querySelector("[data-mkval]").textContent = mkFmt(x.amount); row.querySelector("input[type=number]").value = x.amount;
+    $("mkRatio").textContent = mkRatioText();
+  } else if (a === "num" && x){
+    const v = Number(t.value); if (!isFinite(v) || t.value === "") return;
+    x.amount = Math.max(0, v); if (x.amount > x.max) x.max = x.amount; if (x.amount < x.min) x.min = x.amount;
+    const row = t.closest(".mk-comp"), r = row.querySelector("input[type=range]");
+    r.max = x.max; r.min = x.min; r.value = x.amount; row.querySelector("[data-mkval]").textContent = mkFmt(x.amount);
+    $("mkRatio").textContent = mkRatioText();
+  } else if (a === "prep"){ bqMk.prep_s = Number(t.value); $("mkPrepV").textContent = mmss(bqMk.prep_s); }
+}
+function bqMkSave(withQueue){
+  mkSyncText(); const k = bqMk;
+  const th = k.th.trim(), en = k.en.trim();
+  if (!th && !en){ $("mkMsg").innerHTML = `<p class="bq-msg err">${E(T.bqMkNeedName)}</p>`; return; }
+  const nth = th || en, nen = en || th;
+  const def = {th: nth, en: nen, group: "custom", temp: k.temp, aliases: [...new Set([nth.toLowerCase(), nen.toLowerCase()])],
+    prep_s: Math.min(1800, Math.max(10, Math.round(k.prep_s))), steps_th: k.steps_th.trim(), steps_en: k.steps_en.trim(), source: k.source,
+    components: k.components.map(c => ({key: c.key, label_th: c.label_th, label_en: c.label_en, amount: c.amount, unit: c.unit, min: Math.min(c.min, c.amount), max: Math.max(c.max, c.amount), step: c.step}))};
+  if (k.id) def.id = k.id;
+  const m = BQ.saveCustomMenu(def);
+  if (!m){ $("mkMsg").innerHTML = `<p class="bq-msg err">${E(BQ.lastError === "storage" ? T.bqStorageFull : BQ.lastError === "reserved-name" ? T.bqMkReserved : T.bqMkInvalid)}</p>`; bqStoreFail(); return; }
+  bqSync();
+  let txt = T.bqMkSaved(bqName(m)), ok = true;
+  if (withQueue){
+    const o = BQ.add([{menu_id: m.id, qty: k.qty, temp: m.temp === "both" ? "hot" : m.temp, sweet: bqDefSweet(), milk: null, note: ""}]);
+    if (o) txt = T.bqMkSavedQ(bqName(m), o.no); else { txt = BQ.lastError === "storage" ? T.bqStorageFull : T.bqNoMenu; ok = false; }
+  }
+  $("menuDialog").close(); bqMk = null;
+  bqGroup = "custom"; $("bqSearch").value = "";
+  bqRenderTabs(); bqRenderMenus(); bqRenderQueue(); bqRenderSettings(); bqBadgeUpdate();
+  bqMsgText(txt, ok ? "ok" : "err"); bqStoreFail();
+}
+function bqMkClick(e){
+  const b = e.target.closest("[data-mk]"); if (!b || b.disabled || !bqMk) return;
+  const a = b.dataset.mk;
+  if (a === "cancel"){ $("menuDialog").close(); bqMk = null; return; }
+  if (a === "save" || a === "saveq"){ bqMkSave(a === "saveq"); return; }
+  if (a === "qm" || a === "qp"){
+    bqMk.qty = Math.min(20, Math.max(1, bqMk.qty + (a === "qp" ? 1 : -1)));
+    $("mkQty").textContent = bqMk.qty; $("mkSaveQ").textContent = T.bqMkSaveQ(bqMk.qty); return;
+  }
+  if (a === "temp"){ mkSyncText(); bqMk.temp = b.dataset.t; bqMkRender(); return; }
+  if (a === "rm"){ mkSyncText(); if (bqMk.components.length > 1) bqMk.components.splice(+b.dataset.ci, 1); bqMkRender(); return; }
+  if (a === "add"){
+    mkSyncText();
+    if (bqMk.components.length < 12) bqMk.components.push(mkComp($("mkAddKey").value, $("mkAddUnit").value));
+    bqMkRender(); return;
+  }
+}
+function bqMkChange(e){
+  if (e.target.id === "mkAddKey") $("mkAddUnit").value = MK_KEY_UNIT[e.target.value] || "g";
+}
+
+// ----- เปิด/ปิดหน้าต่าง · ตัวจับเวลา
+function bqRenderAll(){
+  bqSync(); bqRenderTabs(); bqRenderMenus(); bqRenderBasket(); bqRenderQueue(); bqRenderSettings();
+}
+function bqStatic(){                                         // ข้อความคงที่ตามภาษา
+  $("btnBarista").title = T.bqNav;
+  $("bqTitle").textContent = T.bqTitle;
+  $("bqLocal").textContent = T.bqLocal;
+  $("bqText").placeholder = T.bqOrderPh;
+  $("bqAddBtn").textContent = T.bqAdd;
+  $("bqPhotoBtn").title = $("btnPhoto").title = T.bqPhotoTip;
+  $("bqPhotoLimit").textContent = T.bqPhotoLimit;
+  $("bqMicBtn").title = T.bqMicTip; $("bqMicNote").textContent = T.bqMicNote;
+  $("hint").textContent = (IS_TOUCH || NARROW.matches) ? T.hint : T.hint + " · 📷 " + T.bqPhotoLimit;   // มือถือ: ข้อจำกัดรูปอยู่ในหน้าเลือกรูปแล้ว
+  $("bqSearch").placeholder = T.bqSearch;
+  $("bqQueueTitle").textContent = T.bqQueue;
+  $("bqBasketTitle").textContent = T.bqBasket;
+  $("bqSettingsTitle").textContent = "⚙️ " + T.bqSettings;
+  $("btnTea").title = T.teaNav; $("btnCoffeeGlobe").title = T.coffeeNav; $("btnMachines").title = T.machNav;
+  if ($("machineDialog").open) renderMachines();
+  if (brewView) { const id = brewView.id, st = brewView.current; brewView.destroy(); brewView = null; openBrew(id, st, brewCalc); }
+  for (const b of document.querySelectorAll(".sidetools .iconbtn")) b.dataset.tip = b.title;   // ป้ายชื่อขึ้นทันทีเมื่อเม้าส์ผ่าน (sideTip)
+  if (globeView) globeView.setLang(lang);
+  $("pmTitle").textContent = T.lblModeTitle; $("pmDrink").textContent = T.lblModeDrink; $("pmBag").textContent = T.lblModeBag;
+  $("pmNote").textContent = T.lblModeNote; $("pmCancel").textContent = T.lblModeCancel;
+  $("pmCamLbl").textContent = T.pmCam; $("pmLibLbl").textContent = T.pmLib; $("pmFileLbl").textContent = T.pmFile;
+  $("camShoot").textContent = T.camShoot; $("camCancel").textContent = T.lblModeCancel;
+  $("btnMenu").setAttribute("aria-label", T.menu); $("btnMenu").title = T.menu;
+
+  $("bqEditTitle").textContent = T.bqEditTitle;
+  $("bqEditCancel").textContent = T.bqCancel;
+  $("bqEditSave").textContent = T.bqSave;
+  if (BQ && bqIsOpen()){ bqRenderAll(); bqMsg(""); }
+  if (BQ) bqBadgeUpdate();
+}
+function bqOpenDialog(){
+  BQ.reload(); bqRenderAll(); bqBadgeUpdate();
+  $("baristaDialog").showModal();
+  bqBadgeUpdate();
+  clearInterval(bqTick1); clearInterval(bqTick15);
+  bqTick1 = setInterval(bqTickTimers, 1000);
+  bqTick15 = setInterval(() => { BQ.reload(); bqRenderQueue(); }, 15000);
+}
+function bqCloseDialog(){
+  clearInterval(bqTick1); clearInterval(bqTick15); bqTick1 = bqTick15 = null;
+  bqBadgeUpdate();
+}
+
+// ----- ปุ่มทั้งหมด (event delegation)
+async function bqClick(e){
+  const b = e.target.closest("[data-bq]");
+  if (!b || b.disabled) return;
+  const act = b.dataset.bq, id = b.dataset.oid;
+  const q = () => { bqStoreFail(); bqRenderQueue(); bqBadgeUpdate(); };
+  switch (act){
+    case "tab": bqGroup = b.dataset.g; $("bqSearch").value = ""; bqRenderTabs(); bqRenderMenus(); break;
+    case "menu": { const m = bqById[b.dataset.mid]; if (!m) break; bqPush(bqDraft, {menu_id: m.id, qty: 1, temp: m.temp === "both" ? "hot" : m.group === "custom" ? m.temp : null}); bqRenderBasket(); break; }
+    case "mkai": bqMkFromAi(bqUnk[+b.dataset.i]); break;
+    case "mkman": { const nm = bqUnk[+b.dataset.i] || "", thai = /[\u0E00-\u0E7F]/.test(nm); bqMkOpen({th: thai ? nm : "", en: thai ? "" : nm, source: "manual"}); break; }
+    case "mkedit": { const m = bqById[b.dataset.mid]; if (m) bqMkOpen(m, m.id); break; }
+    case "mkdel": {
+      const m = bqById[b.dataset.mid]; if (!m || !confirm(T.bqMkDelAsk(bqName(m)))) break;
+      BQ.deleteCustomMenu(m.id); bqSync(); bqRenderTabs(); bqRenderMenus(); bqRenderSettings(); q();
+      bqToast(`<span>${E(T.bqMkDeleted(bqName(m)))}</span>`); break;
+    }
+    case "dplus": case "dminus": case "ddel": {
+      const sc = b.dataset.sc, list = bqScope(sc), i = +b.dataset.di, d = list[i]; if (!d) break;
+      if (act === "dplus") d.qty = Math.min(20, d.qty + 1);
+      else if (act === "dminus") d.qty = Math.max(1, d.qty - 1);
+      else if (sc === "edit" && list.length < 2) break;
+      else list.splice(i, 1);
+      bqRerender(sc); break;
+    }
+    case "send": {
+      const o = bqDraft.length && BQ.add(bqDraft.map(d => ({...d})));
+      if (bqStoreFail()){ bqMsgText(T.bqStorageFull, "err"); q(); break; }       // ไม่ล้างตะกร้า ไม่บอกว่าสำเร็จ
+      if (o){ bqDraft = []; bqRenderBasket(); bqMsgText(T.bqAddedQ(o.no), "ok"); q(); }
+      break;
+    }
+    case "clearbasket": bqDraft = []; bqRenderBasket(); break;
+    case "remtoggle": bqRemOpen = !bqRemOpen; bqRenderQueue(); break;
+    case "undocancel": BQ.reopen(id); bqToast(""); bqStoreFail(); q(); break;
+    case "ai": bqAskAi(); break;
+    case "aiuse": { for (const it of (bqAi && bqAi.items) || []) bqPush(bqDraft, it); bqRenderBasket(); bqMsgText(T.bqToBasket(((bqAi && bqAi.items) || []).length), "ok"); bqAi = null; break; }
+    case "aicancel": bqAi = null; bqMsg(""); break;
+    case "identadd": { const o = BQ.add([{menu_id: b.dataset.mid, qty: 1, temp: null, sweet: bqDefSweet(), milk: null, note: ""}]); if (o || bqStoreFail()){ bqIdentSet(bqStoreFail() ? `<p class="bq-msg err">${E(T.bqStorageFull)}</p>` : `<p class="bq-msg ok">${E(T.bqAddedQ(o.no))}</p>`); q(); } break; }
+    case "up": BQ.move(id, -1); q(); break;
+    case "down": BQ.move(id, 1); q(); break;
+    case "unpin": BQ.unpin(id); q(); break;
+    case "done": BQ.complete(id); q(); break;
+    case "cancel": if (confirm(T.bqCancelAsk)){
+      const no = (BQ.list().find(x => x.id === id) || {}).no;
+      BQ.cancel(id); q();
+      bqToast(`<span>${E(T.bqCancelled(no))}</span><button data-bq="undocancel" data-oid="${E(id)}">${E(T.bqUndoBtn)}</button>`);
+    } break;
+    case "recipe": { const k = b.dataset.rk; bqRecipeOpen.has(k) ? bqRecipeOpen.delete(k) : bqRecipeOpen.add(k); q(); break; }
+    case "cup": {
+      const p = b.dataset.cup.split("|"), st = BQ.cupState(p[0], +p[1], +p[2]); if (!st) break;
+      if (st.level === "idle") BQ.startCup(p[0], +p[1], +p[2]);
+      else if (st.level === "done") BQ.undoCup(p[0], +p[1], +p[2]);
+      else BQ.stopCup(p[0], +p[1], +p[2]);
+      q(); break;
+    }
+    case "edit": {
+      const o = BQ.list().find(x => x.id === id); if (!o) break;
+      bqEditId = id;
+      bqEdit = {items: o.items.map(it => ({menu_id: it.menu_id, qty: it.qty, temp: it.temp, sweet: it.sweet, milk: it.milk, note: it.note || "", ...(it.label ? {label: it.label} : {})})), note: o.note || ""};
+      bqRenderEdit(); $("bqEditDialog").showModal(); break;
+    }
+    case "rsdone": BQ.restockDone(b.dataset.rid); q(); if (bqIsOpen()) bqRenderSettings(); bqSetMsg(bqStoreFail() ? T.bqStorageFull : T.bqSetSaved, bqStoreFail() ? "err" : "ok"); break;
+    case "rsdel": BQ.setSettings({restock: BQ.settings().restock.filter(r => r.id !== b.dataset.rid)}); bqRenderSettings(); q(); bqSetMsg(T.bqRsRemoved); break;
+    case "rsadd": {
+      const label = $("bqRsLabel").value.trim(), every = Number($("bqRsEvery").value);
+      if (!label){ bqSetMsg(T.bqRsNeedName, "err"); break; }
+      if (!(every >= 1)){ bqSetMsg(T.bqEvery + " ≥ 1", "err"); break; }
+      if (BQ.settings().restock.some(r => r.label.trim().toLowerCase() === label.toLowerCase())){ bqSetMsg(T.bqRsDup, "err"); break; }
+      BQ.setSettings({restock: [...BQ.settings().restock, {id: "r" + Date.now().toString(36), label, every_min: Math.round(every)}]});
+      bqRenderSettings(); q(); bqSetMsg(bqStoreFail() ? T.bqStorageFull : T.bqRsAdded, bqStoreFail() ? "err" : "ok"); break;
+    }
+    case "prepset": {
+      const v = Math.round(Number($("bqPrepVal").value)), id2 = $("bqPrepMenu").value;
+      if (!(v >= 5)){ bqSetMsg("≥ 5 " + T.bqUnit.sec, "err"); break; }
+      BQ.setSettings({prep_override: {...BQ.settings().prep_override, [id2]: v}});
+      bqRenderSettings(); $("bqPrepMenu").value = id2; bqPrepShow(); q(); bqSetMsg(bqStoreFail() ? T.bqStorageFull : T.bqPrepSaved, bqStoreFail() ? "err" : "ok"); break;
+    }
+    case "prepdel": { const po = {...BQ.settings().prep_override}; delete po[b.dataset.mid]; BQ.setSettings({prep_override: po}); bqRenderSettings(); q(); bqSetMsg(T.bqPrepCleared); break; }
+    case "export": {
+      const url = URL.createObjectURL(new Blob([BQ.exportJSON()], {type: "application/json"}));
+      const a = document.createElement("a");
+      a.href = url; a.download = "coffee-barista-" + BA.dayKey(Date.now()) + ".json";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      bqSetMsg(T.bqExported);
+      break;
+    }
+    case "import": $("bqImportFile").click(); break;
+    case "clear": if (confirm(T.bqClearAsk)){ BQ.clearAll(); q(); bqToast(""); } break;
+  }
+}
+function bqChange(e){
+  const t = e.target;
+  if (t.dataset.f){                                          // ตัวเลือก ร้อน/เย็น · หวาน · นม ในตะกร้า/ฟอร์มแก้
+    const d = bqScope(t.dataset.sc)[+t.dataset.di];
+    if (d) d[t.dataset.f] = t.value || null;
+  } else if (t.id === "bqSla"){
+    const v = Number(t.value);
+    if (v >= 1){ BQ.setSettings({sla_s: Math.round(v * 60)}); bqRenderQueue(); bqSetMsg(bqStoreFail() ? T.bqStorageFull : T.bqSetSaved, bqStoreFail() ? "err" : "ok"); }
+    else bqSetMsg("SLA ≥ 1", "err");
+  } else if (t.id === "bqDefSweet"){
+    BQ.setSettings({default_sweet: t.value}); bqSetMsg(bqStoreFail() ? T.bqStorageFull : T.bqSetSaved, bqStoreFail() ? "err" : "ok");
+  } else if (t.id === "bqLearn"){
+    BQ.setSettings({learn_prep: t.checked}); bqPrepShow(); bqRenderQueue(); bqSetMsg(bqStoreFail() ? T.bqStorageFull : T.bqSetSaved, bqStoreFail() ? "err" : "ok");
+  } else if (t.id === "bqSound"){
+    BQ.setSettings({sound: t.checked}); if (t.checked) bqBeep();
+  } else if (t.id === "bqPrepMenu") bqPrepShow();
+  else if (t.id === "bqImportFile"){
+    const f = t.files[0]; t.value = ""; if (!f) return;
+    f.text().then(txt => {
+      const r = BQ.importJSON(txt);
+      if (r.ok){ bqRenderAll(); bqBadgeUpdate(); bqSetMsg(bqStoreFail() ? T.bqStorageFull : T.bqImportOk, bqStoreFail() ? "err" : "ok"); } else bqSetMsg(T.bqImportBad(r.error || "?"), "err");
+    }).catch(() => bqSetMsg(T.bqImportBad("read"), "err"));
+  }
+}
+
+function bqInit(){
+  if (!BQ){ $("btnBarista").style.display = "none"; $("btnPhoto").style.display = "none"; return; }
+  const dlg = $("baristaDialog");
+  dlg.addEventListener("click", bqClick); dlg.addEventListener("change", bqChange);
+  $("bqEditDialog").addEventListener("click", bqClick); $("bqEditDialog").addEventListener("change", bqChange);
+  dlg.addEventListener("close", bqCloseDialog);
+  $("bqImportFile") || dlg.insertAdjacentHTML("beforeend", `<input type="file" id="bqImportFile" accept="application/json,.json" hidden>`);
+  $("btnBarista").onclick = bqOpenDialog;
+  $("bqAddBtn").onclick = bqAddText;
+  if (BQ_SR){ $("bqMicBtn").hidden = false; $("bqMicNote").hidden = false; $("bqMicBtn").onclick = bqMicStart; }
+  const md = $("menuDialog");
+  md.addEventListener("click", bqMkClick); md.addEventListener("input", bqMkInput); md.addEventListener("change", bqMkChange);
+  md.addEventListener("close", () => { bqMk = null; });
+  dlg.addEventListener("close", bqAbortAll);
+  $("bqText").addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); bqAddText(); } });
+  $("bqSearch").addEventListener("input", bqRenderMenus);
+  $("bqEditCancel").onclick = () => $("bqEditDialog").close();
+  $("bqEditSave").onclick = () => {
+    BQ.update(bqEditId, {items: bqEdit.items, note: $("bqEditNote") ? $("bqEditNote").value : bqEdit.note});
+    $("bqEditDialog").close(); bqRenderQueue(); bqBadgeUpdate();
+  };
+  window.addEventListener("storage", e => {                  // อีกแท็บแก้คิว → โหลดใหม่
+    if (e.key && !e.key.startsWith("cea.barista")) return;
+    BQ.reload();
+    if (bqIsOpen()) bqRenderQueue(); else bqBadgeUpdate();
+  });
+  setInterval(() => { if (!bqIsOpen()) bqBadgeUpdate(); }, 15000);
+  bqStatic();
+}
+
+// ---------- เริ่มทำงาน
+(async function init(){
+  lang = load("lang") || "en";                  // ค่าเริ่มต้นภาษาอังกฤษ (Vanler 3 ธ.ค. 2569) · เลือกแล้วจำใน localStorage
+  if (!window.I18N[lang]) lang = "en";
+  buildLangSelect();
+  bqInit();
+  applyLang();
+  $("keepHist").checked = histOn();
+  restoreHistory();
+  if (lang !== "en"){                               // server เริ่มที่ en → ส่งเฉพาะเมื่อต่างจากนี้
+    try{ await fetch("/api/lang", {method:"POST", headers:{"Content-Type":"application/json"},
+                                   body: JSON.stringify({lang})}); }catch{}
+  }
+  // โหมดทดสอบจำไว้ในเบราว์เซอร์ ส่งให้เซิร์ฟเวอร์ทุกครั้งที่เปิด (เซิร์ฟเวอร์เริ่มใหม่จะลืม)
+  if (load("fullAi") === "1"){
+    try{ await fetch("/api/fullai", {method:"POST", headers:{"Content-Type":"application/json"},
+                                     body: JSON.stringify({on:true})}); }catch{}
+  }
+  if (load("testMode") === "1"){
+    try{ await fetch("/api/testmode", {method:"POST", headers:{"Content-Type":"application/json"},
+                                       body: JSON.stringify({on:true})}); }catch{}
+  }
+  input.focus();
+  await refreshStatus();
+  startTicker();
+  setInterval(refreshQuota, 20000);
+  if (!load("introSeen")) showIntro();
+})();
+</script>
+</body>
+</html>
