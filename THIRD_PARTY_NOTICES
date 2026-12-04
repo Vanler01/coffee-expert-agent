@@ -1,0 +1,17 @@
+Third-party software and data used by Coffee Expert Agent
+
+Software
+- three.js r187 + OrbitControls — MIT License — ui/vendor/three/LICENSE.txt
+- openai (Python client, used for the Gemini API) — Apache License 2.0
+- pywebview 6.2.1 (macOS window) — BSD-3-Clause
+- PyInstaller (macOS packaging) — GPL-2.0 with bootloader exception
+  (the exception allows distributing the built app under any license)
+- Python 3.13 / Python embeddable for Windows — PSF License
+- Android SDK + Gradle (Android app) — Apache License 2.0
+
+Data and services
+- NASA Visible Earth / Blue Marble (globe texture) — Public domain
+- Natural Earth 1:110m via world-atlas 2.0.2 (country borders) — Public domain / ISC
+- Wikimedia Commons (bean and menu photos) — license per photo, credited in the app
+- Coffee Taster's Flavor Wheel — SCA / World Coffee Research (see LICENSE-DATA §2)
+- Google Gemini API — Gemini API Terms of Service (not distributed; called at runtime)
