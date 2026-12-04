@@ -1,0 +1,25 @@
+Coffee Expert Agent — license for the knowledge base and data
+
+The source code is under the MIT License (see LICENSE).
+The knowledge-base content is under a different license, described below.
+
+1. Knowledge base: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+   https://creativecommons.org/licenses/by-sa/4.0/
+   Covers the text and structured data written for this project, for example:
+     data/coffee/*        (generated text files of the knowledge base)
+     data/*.json          (bean, menu, pairing, tea, history, brewer and quote data),
+                          except the files listed in section 2
+   Some entries quote short passages from Wikipedia (CC BY-SA). Every entry keeps its
+   source URL. Keep those URLs when you reuse the data, and share changes under the same license.
+
+2. Not covered by this project's licenses
+   - data/flavors.json and the flavor-wheel window: the category names and structure follow
+     the Coffee Taster's Flavor Wheel (SCA / World Coffee Research), which belongs to its owners.
+     The descriptions are written by this project; the wheel itself is not relicensed here.
+   - Bean and menu photos (data/images_*.json): each photo stays under its own license
+     (CC0 / Public domain / CC BY / CC BY-SA) as credited per image, and is loaded from its source.
+   - Third-party software: see THIRD_PARTY_NOTICES.
+
+3. No warranty
+   The coffee and tea information is for learning only. Check important facts with a
+   qualified source.
